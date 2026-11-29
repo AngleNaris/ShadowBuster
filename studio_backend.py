@@ -22,7 +22,7 @@ from audio_metrics import (quality_report_path, quality_summary, read_quality_re
                            write_quality_report)
 # 应用版本号（单一来源）：设置界面显示 / 打包与安装器读取。
 # 与 packaging/installer.iss 的 MyAppVersion 保持一致（tests/test_app_version.py 有同步校验）。
-APP_VERSION = "1.6.17"
+APP_VERSION = "1.6.18"
 GPU_ENV_VERSION = "1.6.11"
 
 # ── 处理默认值单一来源（开发规格 v2 §5.2/§12.1，P0-03；ENG-01）──────────
@@ -154,12 +154,29 @@ def _user_gpu_py():
 def _resolve_runtime():
     """解析工具链根目录。
 
-    部署包：优先取 exe 同级 runtime/（安装器就地放下，无需环境变量）；
-    其次 SB_ASSETS 环境变量；都未设置时回退到开发机布局（Windows 硬编码
-    DEV_* 仅是兜底，mac 上请设置 SB_PYTHON/SB_APOLLO/SB_SOREN，见 start.sh）；
-    macOS .app 的 runtime 也可能随 PyInstaller datas 落在 _internal/runtime。
-    GPU 环境（应用目录 runtime-gpu 或旧版用户目录）仅覆盖解释器。
+    优先级：
+    1. THE SHADOW Manager 结构化包路径注入（SHADOWBUSTER_RUNTIME_ASSETS + 可选 GPU / CPU 解释器）；
+    2. 部署包 exe 同级 runtime/（含可选应用目录或旧用户目录 GPU 解释器）；
+    3. SB_ASSETS 环境变量；
+    4. 开发机默认布局。
     """
+    managed_assets = os.environ.get("SHADOWBUSTER_RUNTIME_ASSETS", "").strip()
+    if managed_assets:
+        root = Path(managed_assets)
+        apollo, soren = root / "Apollo", root / "Soren_src"
+        if apollo.is_dir() and (soren.is_dir() or (root / "mastering").is_dir()):
+            gpu_py = os.environ.get("SHADOWBUSTER_GPU_PYTHON", "").strip()
+            cpu_py = os.environ.get("SHADOWBUSTER_CPU_PYTHON", "").strip()
+            py = None
+            if gpu_py and Path(gpu_py).is_file():
+                py = Path(gpu_py)
+            elif cpu_py and Path(cpu_py).is_file():
+                py = Path(cpu_py)
+            else:
+                cand = root / "env" / ("python.exe" if os.name == "nt" else "bin/python")
+                py = cand if cand.is_file() else Path(sys.executable)
+            return py, apollo, soren, root
+
     upy = _user_gpu_py()
     if upy is not None:
         root = ROOT / "runtime"
@@ -204,6 +221,9 @@ MASTERING_ROOT = Path(ASSETS) if ASSETS is not None else Path(__file__).parent
 def _mastering_python():
     """母带只用 numpy/scipy/pedalboard，不需要 CUDA：打包态固定用安装包内置运行时，
     避免可选下载的 GPU 环境（只替换 PYTHON）缺少母带依赖（如 pedalboard）。"""
+    cpu_py = os.environ.get("SHADOWBUSTER_CPU_PYTHON", "").strip()
+    if cpu_py and Path(cpu_py).is_file():
+        return Path(cpu_py)
     if ASSETS is not None:
         bundled = Path(ASSETS) / "env" / ("python.exe" if os.name == "nt" else "bin/python")
         if bundled.is_file():
@@ -243,7 +263,10 @@ def auto_device():
 
 
 def ffmpeg_bin():
-    """ffmpeg 可执行：优先 runtime 内置 → 环境变量 → PATH。"""
+    """ffmpeg 可执行：优先 Manager 注入 → runtime 内置 → 环境变量 → PATH。"""
+    managed_ff = os.environ.get("SHADOWBUSTER_FFMPEG", "").strip()
+    if managed_ff and Path(managed_ff).is_file():
+        return managed_ff
     if ASSETS is not None:
         exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
         cand = ASSETS / "ffmpeg" / "bin" / exe_name

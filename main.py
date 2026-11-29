@@ -5,6 +5,102 @@ PySide6 + QWebEngineView + QWebChannel，加载 ui/index.html（KFL 合规 DAW �
 import os
 import sys
 
+def _run_shadow_manager_probe():
+    """Handle THE SHADOW Manager headless probes using stdlib only (before PySide6/QtWebEngine)."""
+    args = sys.argv[1:]
+    is_version = "--shadow-version" in args
+    is_self_test = "--shadow-self-test" in args
+    if not is_version and not is_self_test:
+        return None
+
+    import json as _json
+    import re as _re
+    import shutil as _shutil
+    import subprocess as _sub
+    from pathlib import Path as _Path
+
+    app_version = "1.6.18"
+    try:
+        sb_file = _Path(__file__).resolve().parent / "studio_backend.py"
+        if sb_file.is_file():
+            m = _re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', sb_file.read_text(encoding="utf-8"), _re.M)
+            if m:
+                app_version = m.group(1)
+    except Exception:
+        pass
+
+    if is_version and not is_self_test:
+        print(_json.dumps({
+            "schemaVersion": 1,
+            "productId": "shadowbuster",
+            "version": app_version,
+            "ok": True,
+            "checks": [{"id": "version", "ok": True}],
+        }, ensure_ascii=False))
+        return 0
+
+    no_window = getattr(_sub, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    exe_root = _Path(sys.executable).parent if getattr(sys, "frozen", False) else _Path(__file__).resolve().parent
+    assets_env = os.environ.get("SHADOWBUSTER_RUNTIME_ASSETS", "").strip()
+    assets_root = _Path(assets_env) if assets_env else (exe_root / "runtime")
+
+    gpu_py = os.environ.get("SHADOWBUSTER_GPU_PYTHON", "").strip()
+    cpu_py = os.environ.get("SHADOWBUSTER_CPU_PYTHON", "").strip()
+    py_candidates = [
+        _Path(gpu_py) if gpu_py else None,
+        _Path(cpu_py) if cpu_py else None,
+        assets_root / "env" / ("python.exe" if os.name == "nt" else "bin/python"),
+    ]
+    py_path = next((p for p in py_candidates if p is not None and p.is_file()), None)
+    py_ok = py_path is not None
+    imports_ok = False
+    if py_ok:
+        try:
+            res = _sub.run(
+                [str(py_path), "-c", "import numpy, scipy, soundfile, torch, torchaudio"],
+                capture_output=True, text=True, timeout=60,
+                creationflags=no_window,
+            )
+            imports_ok = res.returncode == 0
+        except Exception:
+            imports_ok = False
+
+    ff_env = os.environ.get("SHADOWBUSTER_FFMPEG", "").strip()
+    ff_bundled = assets_root / "ffmpeg" / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    ff = ff_env if (ff_env and _Path(ff_env).is_file()) else (str(ff_bundled) if ff_bundled.is_file() else (_shutil.which("ffmpeg") or "ffmpeg"))
+    ffmpeg_ok = False
+    try:
+        ff_res = _sub.run([ff, "-version"], capture_output=True, text=True, timeout=15,
+                          creationflags=no_window)
+        ffmpeg_ok = ff_res.returncode == 0
+    except Exception:
+        ffmpeg_ok = False
+
+    apollo_ok = (assets_root / "Apollo").is_dir()
+    gpu_present = bool(gpu_py and _Path(gpu_py).is_file())
+    all_ok = py_ok and imports_ok and ffmpeg_ok and apollo_ok
+
+    print(_json.dumps({
+        "schemaVersion": 1,
+        "productId": "shadowbuster",
+        "version": app_version,
+        "ok": all_ok,
+        "checks": [
+            {"id": "python-runtime", "ok": py_ok},
+            {"id": "audio-imports", "ok": imports_ok},
+            {"id": "ffmpeg", "ok": ffmpeg_ok},
+            {"id": "apollo-assets", "ok": apollo_ok},
+            {"id": "gpu-runtime", "ok": True, "optionalMissing": not gpu_present},
+        ],
+    }, ensure_ascii=False))
+    return 0 if all_ok else 1
+
+
+if __name__ == "__main__":
+    _probe_code = _run_shadow_manager_probe()
+    if _probe_code is not None:
+        raise SystemExit(_probe_code)
+
 if __name__ == "__main__" and any(arg in sys.argv[1:] for arg in ("--cli", "--help", "--version")):
     from processing_cli import main as cli_main
     raise SystemExit(cli_main())
@@ -489,9 +585,28 @@ class Bridge(QObject):
             self.audioInfoReady.emit(json.dumps(result, ensure_ascii=False))
         threading.Thread(target=read, daemon=True).start()
 
+    def _open_manager_product(self):
+        mgr = os.environ.get("SHADOW_MANAGER_EXE", "").strip()
+        if mgr and Path(mgr).is_file():
+            import subprocess as _sub
+            _sub.Popen([mgr, "--product", "shadowbuster"])
+            return True
+        return False
+
     @Slot()
     def checkUpdate(self):
-        """后台线程查询 GitHub Releases 最新版本，结果经 updateInfo 信号回传。"""
+        """后台线程查询 GitHub Releases 最新版本；在 THE SHADOW Manager 托管下交由 Manager 统一管理。"""
+        if self._open_manager_product():
+            import json as _json
+            self.updateInfo.emit(_json.dumps({
+                "ok": True,
+                "current": backend.APP_VERSION,
+                "latest": backend.APP_VERSION,
+                "name": "由 THE SHADOW Manager 管理更新",
+                "body": "已为您打开 THE SHADOW Manager 的 ShadowBuster 页面。",
+                "url": "",
+            }, ensure_ascii=False))
+            return
         threading.Thread(target=self._check_update_worker, daemon=True).start()
 
     def _check_update_worker(self):
@@ -601,7 +716,14 @@ class Bridge(QObject):
 
     @Slot(result=bool)
     def startGpuInstall(self):
-        """启动 GPU 环境下载安装（后台线程，防重入）。"""
+        """启动 GPU 环境下载安装（托管模式下交由 THE SHADOW Manager 统一增删显卡加速包）。"""
+        if os.environ.get("SHADOW_MANAGED_PRODUCT_ID") == "shadowbuster":
+            self._open_manager_product()
+            self._gpu_emit({
+                "type": "error",
+                "msg": "已交由 THE SHADOW Manager 管理显卡加速包，请在启动器中勾选安装。",
+            })
+            return False
         if not self._gpu_lock.acquire(blocking=False):
             self._gpu_emit({"type": "busy", "op": "install"})
             return False
@@ -1440,8 +1562,11 @@ class StudioWindow(QMainWindow):
         self.view.load(QUrl.fromLocalFile(str(UI_INDEX.resolve())))
 
     def _persistent_storage_dir(self):
-        """WebView 持久存储目录：统一放在处理缓存目录下（用户数据与缓存集中，
-        应用目录保持整洁）。旧版本存放在应用目录/包内的存储启动时一次性搬迁。"""
+        """WebView 持久存储目录：托管模式下固定在 %LOCALAPPDATA%\\THE SHADOW\\ShadowBuster\\webview-storage。"""
+        if os.environ.get("SHADOW_MANAGED_PRODUCT_ID") == "shadowbuster" and os.environ.get("LOCALAPPDATA"):
+            target = Path(os.environ["LOCALAPPDATA"]) / "THE SHADOW" / "ShadowBuster" / "webview-storage"
+            target.mkdir(parents=True, exist_ok=True)
+            return target
         target = app_cache_dir() / "webview-storage"
         _migrate_legacy_storage(target)
         try:
