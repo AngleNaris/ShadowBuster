@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CANON_CORE = ROOT / "packaging/soren_core.py"
 CANON_ORIGINAL = ROOT / "packaging/soren_original.py"
 DEV_RUNTIME = ROOT / "dev_runtime/Soren_src"
-EXTERNAL = Path(r"D:/_3.AI/audio_upscale/Soren_src")
+EXTERNAL = ROOT / "Soren_src"
 _MANAGED_FILES = ("core_decrypted.py", "soren_original.py", "test_model.py",
                   "dev_runtime_manifest.json")
 

@@ -75,10 +75,14 @@ if getattr(sys, "frozen", False):
 else:
     ROOT = Path(__file__).parent
 
-DEV_PYTHON = r"D:/_3.AI/audio_upscale/UniverSR/.venv/Scripts/python.exe"
-DEV_APOLLO = Path(r"D:/_3.AI/audio_upscale/Apollo")
+DEV_PYTHON = str(
+    (Path(__file__).parent / ".venv" / "Scripts" / "python.exe")
+    if (Path(__file__).parent / ".venv" / "Scripts" / "python.exe").is_file()
+    else (Path(__file__).parent / "packaging" / "stage" / "runtime_gpu" / "env" / "python.exe")
+)
+DEV_APOLLO = Path(__file__).parent / "Apollo"
 DEV_DSP = Path(__file__).parent / "apollo_scripts"
-DEV_SOREN = Path(r"D:/_3.AI/audio_upscale/Soren_src")
+DEV_SOREN = Path(__file__).parent / "Soren_src"
 # 开发态 canonical Soren 运行时（tools/make_dev_runtime.py 生成）：
 # 代码与打包权威逐字节一致，资源经 junction 引用 SB_SOREN/外部，绝不写外部。
 DEV_SOREN_RUNTIME = Path(__file__).parent / "dev_runtime" / "Soren_src"
@@ -127,7 +131,7 @@ def _ensure_dev_runtime():
         raise RuntimeError(
             "开发态 Soren runtime 不可用且无法安全生成（拒绝回退执行外部旧 DSP）。"
             "请运行 python tools/make_dev_runtime.py（资源源经 SB_SOREN 指定，"
-            f"默认 D:/_3.AI/audio_upscale/Soren_src）。原因：{exc}") from exc
+            f"默认 {DEV_SOREN}）。原因：{exc}") from exc
 
 # 无控制台的 GUI 进程里，子进程默认会新建可见控制台（安装版弹 python 黑框）；
 # CREATE_NO_WINDOW 让推理 / ffmpeg 子进程全程无窗。

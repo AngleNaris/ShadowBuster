@@ -14,7 +14,6 @@ $workspace = Split-Path $root -Parent
 $shellCandidates = @(
     $env:SB_SHELL_PYTHON,
     "$root\.venv\Scripts\python.exe",
-    "$workspace\UniverSR\.venv\Scripts\python.exe",
     (Get-Command python -ErrorAction SilentlyContinue).Source
 ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
 $venvPy = $shellCandidates | Select-Object -First 1

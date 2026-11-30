@@ -1,0 +1,255 @@
+{
+  "schema_version": "2.0-draft",
+  "engine_version": "2.0-design",
+  "profile_id": "factory_v2_rc0",
+  "status": "design_candidate_not_validated",
+  "compatible_with_current_app": false,
+  "notes": [
+    "Design input only. This is not a drop-in preset for current ShadowBuster.",
+    "All DSP constants and loudness targets below require engineering and listening validation.",
+    "Do not publish or migrate user settings automatically.",
+    "Missing guitar or mastering capabilities must be reported, never simulated by unrelated processing."
+  ],
+  "panels_enabled": {
+    "high_frequency": true,
+    "low_frequency": true,
+    "space": true,
+    "mastering": true
+  },
+  "controls": {
+    "quality": "standard",
+    "reconstruction_guidance": 1.2,
+    "vocal_offset_db": 0.0,
+    "guitar_amount": 0.15,
+    "sub_db": 2.0,
+    "punch_db": 1.5,
+    "transient_amount": 0.25,
+    "saturation_amount": 0.2,
+    "width_db": 3.0,
+    "space_amount": 0.6,
+    "denoise_amount": 0.2,
+    "genre": "none",
+    "loudness": "normal",
+    "eq_profile": "Bright",
+    "style_amount": 0.35,
+    "reference_path": null
+  },
+  "capability_policy": {
+    "guitar": "require_verified_guitar_processing",
+    "style_amount": "require_pre_limiter_style_control",
+    "mastering": "require_declared_single_limiter_and_quantizer_owner",
+    "unavailable_control": "preserve_request_report_not_applied"
+  },
+  "working_audio": {
+    "sample_rate_hz": 44100,
+    "storage": "float32",
+    "accumulation": "float64_where_needed",
+    "intermediate_peak_normalization": false,
+    "alignment_policy": "explicit_delay_and_padding_contract",
+    "residual_policy": "fixed_baseline_residual_with_serial_current_stems"
+  },
+  "quality_presets_inherited_pending_validation": {
+    "fast": {
+      "chunk_seconds": 6.0,
+      "overlap_seconds": 0.5
+    },
+    "standard": {
+      "chunk_seconds": 15.0,
+      "overlap_seconds": 2.0
+    },
+    "fine": {
+      "chunk_seconds": 10.0,
+      "overlap_seconds": 3.0
+    }
+  },
+  "low_end": {
+    "sub": {
+      "type": "rbj_low_shelf",
+      "frequency_hz": 65.0,
+      "shelf_slope_S": 1.0,
+      "gain_source": "controls.sub_db",
+      "activity_policy": "gate_added_delta_only_stereo_linked"
+    },
+    "punch": {
+      "type": "rbj_peak",
+      "frequency_hz": 80.0,
+      "Q": 0.9,
+      "gain_source": "controls.punch_db",
+      "adaptive_frequency_initially_enabled": false,
+      "adaptive_frequency_candidate_range_hz": [
+        45.0,
+        120.0
+      ]
+    },
+    "coordination": {
+      "authorization_formula": "clip(max(sub_db/4,punch_db/3,transient_amount/0.5,saturation_amount/0.4),0,1)",
+      "duck_depth_db_at_authorization_one": 3.0,
+      "mud_depth_db_at_authorization_one": 1.5,
+      "mud_candidate_band_hz": [
+        160.0,
+        450.0
+      ],
+      "attack_candidate_ms": [
+        10.0,
+        20.0
+      ],
+      "hold_candidate_ms": [
+        20.0,
+        40.0
+      ],
+      "release_candidate_ms": [
+        80.0,
+        180.0
+      ],
+      "requires": [
+        "kick_event",
+        "bass_overlap",
+        "tested_reliability_gate"
+      ],
+      "shared_budget_required": true
+    },
+    "transient": {
+      "detector": "stereo_linked_smoothed_fast_slow_power_ratio",
+      "max_attack_gain_db_at_amount_one": 4.0,
+      "high_frequency_relative_cap": 0.5,
+      "activity_gate_required": true,
+      "whole_song_peak_normalization": false
+    },
+    "saturation": {
+      "oversampling_factor_candidate": 4,
+      "amount_mapping": "calibrated_wet_mix_fixed_drive",
+      "anti_alias_filter_required": true,
+      "dry_wet_alignment_required": true,
+      "drive_requires_calibration": true
+    }
+  },
+  "stereo": {
+    "mid_side_normalization": "M=(L+R)/2;S=(L-R)/2",
+    "side_gain_formula": "1+space_amount*q(f,t)*(10**(width_db/20)-1)",
+    "other_width_factor": 1.0,
+    "drums_width_factor": 0.5,
+    "bass_new_width": false,
+    "vocal_new_width": false,
+    "low_frequency_no_new_side_below_hz": 80.0,
+    "low_transition_end_hz": 250.0,
+    "high_risk_transition_start_hz": 8000.0,
+    "preserve_original_side": true,
+    "generate_side_from_mono": false,
+    "drum_attack_protection_candidate_ms": [
+      20.0,
+      50.0
+    ],
+    "drum_recovery_candidate_ms": [
+      100.0,
+      250.0
+    ],
+    "spatial_unmask_band_hz": [
+      200.0,
+      700.0
+    ],
+    "spatial_unmask_depth_db_at_space_one": 1.5,
+    "q_requires_validated_implementation": true
+  },
+  "denoise": {
+    "owner_panel": "space",
+    "independent_of_space_amount": true,
+    "initial_target": "other",
+    "max_depth_db_at_amount_one": 6.0,
+    "candidate_noise_history_seconds": 3.0,
+    "protect_transients_and_breath": true,
+    "linked_gain": true,
+    "smooth_in_time_and_frequency": true,
+    "reclamp_after_smoothing": true
+  },
+  "tone_profiles_candidate": {
+    "Neutral": [],
+    "Warm": [
+      {
+        "type": "low_shelf",
+        "frequency_hz": 160.0,
+        "gain_db_at_style_one": 1.5,
+        "S": 1.0
+      },
+      {
+        "type": "high_shelf",
+        "frequency_hz": 5000.0,
+        "gain_db_at_style_one": -1.0,
+        "S": 1.0
+      }
+    ],
+    "Bright": [
+      {
+        "type": "low_shelf",
+        "frequency_hz": 200.0,
+        "gain_db_at_style_one": -0.5,
+        "S": 1.0
+      },
+      {
+        "type": "high_shelf",
+        "frequency_hz": 9000.0,
+        "gain_db_at_style_one": 2.0,
+        "S": 1.0
+      }
+    ],
+    "Fusion": [
+      {
+        "type": "peak",
+        "frequency_hz": 300.0,
+        "gain_db_at_style_one": -1.0,
+        "Q": 0.8
+      },
+      {
+        "type": "peak",
+        "frequency_hz": 2500.0,
+        "gain_db_at_style_one": 0.8,
+        "Q": 0.8
+      }
+    ]
+  },
+  "mastering": {
+    "style_location": "pre_limiter",
+    "post_limiter_style_dry_wet": false,
+    "style_zero_keeps_loudness": true,
+    "reference_tone_precedence": "valid_reference_over_genre_reference",
+    "reference_max_smooth_correction_db_candidate": 3.0,
+    "reference_may_override_loudness": false,
+    "single_limiter_owner_required": true,
+    "loudness_presets_candidate_not_soren_facts": {
+      "soft": {
+        "target_lufs_i": -16.0,
+        "active_p95_gain_reduction_db_cap": 1.5
+      },
+      "dynamic": {
+        "target_lufs_i": -14.0,
+        "active_p95_gain_reduction_db_cap": 2.0
+      },
+      "normal": {
+        "target_lufs_i": -12.0,
+        "active_p95_gain_reduction_db_cap": 3.0
+      },
+      "loud": {
+        "target_lufs_i": -10.0,
+        "active_p95_gain_reduction_db_cap": 5.0
+      }
+    },
+    "true_peak_ceiling_dbtp_candidate": -1.0,
+    "internal_peak_margin_requires_meter_validation": true,
+    "max_target_iterations": 2,
+    "max_fallback_renders": 1,
+    "existing_ui_loudness_options_only": true,
+    "remeasure_actual_export": true
+  },
+  "export": {
+    "premaster_when_mastering_bypassed": "float_wav",
+    "final_integer_quantization": "once_after_final_sample_rate_conversion",
+    "dither": "only_when_required_at_final_bit_depth_reduction",
+    "source_overwrite": false,
+    "atomic_write": true
+  },
+  "diagnostics": {
+    "record_requested_and_applied": true,
+    "record_versions_delay_gain_and_cache": true,
+    "cloud_upload": false
+  },
+  "profile_revision": 0
+}

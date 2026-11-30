@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _CANDIDATES = [ROOT / "dev_runtime" / "Soren_src"]
 if os.environ.get("SB_SOREN"):
     _CANDIDATES.append(Path(os.environ["SB_SOREN"]))
-_CANDIDATES.append(Path(r"D:/_3.AI/audio_upscale/Soren_src"))
+_CANDIDATES.append(ROOT / "Soren_src")
 
 SOREN_RESOURCE_DIR = next(
     (c for c in _CANDIDATES if (c / "test_model.py").is_file()), None)

@@ -46,18 +46,25 @@ if ($Flavor -eq "cpu") {
     $expectTorch = "2.7.1+cu128"
     $flavorLabel = "CUDA"
 }
-$srcApollo= if ($env:SB_APOLLO) { $env:SB_APOLLO } else { Join-Path $workspace "Apollo" }
+$srcApollo= if ($env:SB_APOLLO) {
+    $env:SB_APOLLO
+} elseif (Test-Path -LiteralPath (Join-Path $root "Apollo") -PathType Container) {
+    Join-Path $root "Apollo"
+} else {
+    Join-Path $workspace "Apollo"
+}
 $appApollo= Join-Path $root "apollo_scripts"
-# Soren 资源根：SB_SOREN 优先；默认 workspace/Soren_src，不存在则回退开发机外部源。
+# Soren 资源根：SB_SOREN 优先；默认项目内 Soren_src，不存在则回退 workspace/Soren_src。
 # 仅作为资源源（test_model/model/profiles/secured_genres）；Soren 代码一律取自
 # packaging/soren_core.py、packaging/soren_original.py（canonical，见 docs/WORKSPACE.md）。
 $srcSoren = if ($env:SB_SOREN) {
     $env:SB_SOREN
 } else {
+    $localSoren = Join-Path $root "Soren_src"
     $wsSoren = Join-Path $workspace "Soren_src"
-    if (Test-Path -LiteralPath $wsSoren -PathType Container) { $wsSoren }
-    elseif (Test-Path -LiteralPath "D:\_3.AI\audio_upscale\Soren_src" -PathType Container) { "D:\_3.AI\audio_upscale\Soren_src" }
-    else { $wsSoren }
+    if (Test-Path -LiteralPath $localSoren -PathType Container) { $localSoren }
+    elseif (Test-Path -LiteralPath $wsSoren -PathType Container) { $wsSoren }
+    else { $localSoren }
 }
 foreach ($sorenNeed in @("test_model.py", "model", "profiles", "secured_genres")) {
     if (-not (Test-Path -LiteralPath (Join-Path $srcSoren $sorenNeed))) {
@@ -88,7 +95,7 @@ $venvPy   = if ($env:SB_PYTHON) {
 } elseif (Test-Path -LiteralPath "$root\.venv\Scripts\python.exe" -PathType Leaf) {
     Join-Path $root ".venv\Scripts\python.exe"
 } else {
-    Join-Path $workspace "UniverSR\.venv\Scripts\python.exe"
+    Join-Path $root "packaging\stage\runtime_gpu\env\python.exe"
 }
 $ffmpeg   = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
 if ($ffmpeg) {

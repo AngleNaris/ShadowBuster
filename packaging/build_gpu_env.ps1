@@ -12,7 +12,7 @@ $workspace = Split-Path $root -Parent
 $venvCandidates = @(
     $env:SB_PYTHON,
     "$root\.venv\Scripts\python.exe",
-    "$workspace\UniverSR\.venv\Scripts\python.exe",
+    "$root\packaging\stage\runtime_gpu\env\python.exe",
     (Get-Command python -ErrorAction SilentlyContinue).Source
 ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
 $venvPy = $venvCandidates | Select-Object -First 1
