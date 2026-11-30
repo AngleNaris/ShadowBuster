@@ -52,6 +52,14 @@ ENV/
 # Embedded browser and local tool state
 /webview_storage/
 /.zcode/
+/.codex/
+/.workbuddy/
+/.deepseek-harness/
+/.playwright-cli/
+/.playwright-mcp/
+/dist-release/
+/output/
+README.local.md
 
 # Generated visual runs and UI verification screenshots
 /visual/

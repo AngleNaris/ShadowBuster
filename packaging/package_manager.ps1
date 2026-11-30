@@ -1,6 +1,7 @@
 ﻿param(
     [string]$OutDir = "C:\_MY_WORK\shadowstarter\dist-catalog",
     [string]$ShadowPackExe = "C:\_MY_WORK\shadowstarter\src-tauri\target\release\shadow-pack.exe",
+    [switch]$SkipShellBuild,
     [switch]$IncludeCpuRuntime,
     [switch]$IncludeGpuRuntime
 )
@@ -24,8 +25,10 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 # 1. Build PyInstaller GUI shell (app package)
 Push-Location $RepoRoot
 try {
-    & (Join-Path $PSScriptRoot "build_shell.ps1")
-    if ($LASTEXITCODE -ne 0) { throw "build_shell.ps1 failed" }
+    if (-not $SkipShellBuild) {
+        & (Join-Path $PSScriptRoot "build_shell.ps1")
+        if ($LASTEXITCODE -ne 0) { throw "build_shell.ps1 failed" }
+    }
 
     $ShellDir = Join-Path $RepoRoot "dist\ShadowBuster"
     if (-not (Test-Path (Join-Path $ShellDir "ShadowBuster.exe"))) {
@@ -43,8 +46,13 @@ try {
             Set-Content -Path (Join-Path $StageApp "app\LICENSE") -Value "ShadowBuster v$Version`nThird-party notices included." -Encoding UTF8
         }
 
-        $verOut = & (Join-Path $StageApp "app\ShadowBuster.exe") --shadow-version --json
-        if ($LASTEXITCODE -ne 0) { throw "ShadowBuster --shadow-version 探针失败: $verOut" }
+        $ProbeFile = Join-Path $StageApp "shadowbuster-probe.json"
+        $env:SHADOW_PROBE_REPORT_FILE = $ProbeFile
+        $proc = Start-Process -FilePath (Join-Path $StageApp "app\ShadowBuster.exe") -ArgumentList @("--shadow-version", "--json") -WorkingDirectory (Join-Path $StageApp "app") -NoNewWindow -Wait -PassThru
+        Remove-Item Env:SHADOW_PROBE_REPORT_FILE -ErrorAction SilentlyContinue
+        if ($proc.ExitCode -ne 0) { throw "ShadowBuster --shadow-version 探针失败 (exit=$($proc.ExitCode))" }
+        $verOut = if (Test-Path $ProbeFile) { (Get-Content $ProbeFile -Raw).Trim() } else { "" }
+        if (-not $verOut) { throw "ShadowBuster --shadow-version 未输出探针 JSON" }
         Write-Host "[shadowbuster] version probe OK: $verOut"
 
         & $ShadowPackExe pack `
