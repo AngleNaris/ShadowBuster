@@ -51,8 +51,8 @@ def main(argv=None):
     parser.add_argument('--bass-auto-clarity', action='store_true')
     parser.add_argument('--bass-sat-even', type=bounded(0, 1), default=0.0,
                         help='asymmetric 2nd-order even harmonic bass saturation warmth 0-1 (0=odd tanh)')
-    parser.add_argument('--resonance-amount', type=bounded(0, 1), default=0.0,
-                        help='bounded mastering dynamic resonance suppression 0-1 (0=off)')
+    parser.add_argument('--resonance-amount', type=bounded(0, 1), default=d['resonance_amount'],
+                        help='独立母带自动共振修复强度 0–1，默认 %(default)s，0 为关闭')
     parser.add_argument('--low-side-amount', type=bounded(0, 1), default=None,
                         help='gentle low-end Side Mono-Maker tightening 0-1 (default 0.7 in mastering)')
     parser.add_argument('--low-side-hz', type=bounded(0, 250), default=None,

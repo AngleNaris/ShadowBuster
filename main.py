@@ -99,11 +99,6 @@ def map_ui_params(params, six_stem_available=None):
     bass_sat_even = explicit("bass_sat_even")
     if bass_sat_even is None:
         bass_sat_even = min(1.0, max(0.0, round(sat / 0.4, 4)))
-    # P2-1 动态共振抑制：映射到母带「密度」档位（off → 0.0，默认 light → 0.6，standard → 0.85）。
-    density_mode = params.get("density", backend.DEFAULTS["density"])
-    resonance_amount = explicit("resonance_amount")
-    if resonance_amount is None:
-        resonance_amount = {"off": 0.0, "light": 0.6, "standard": 0.85}.get(density_mode, 0.6)
     # P2-3 低频 Side 温和收束（Mono-Maker）：母带默认 0.7（90 Hz），显式隐藏参数可覆盖/关闭。
     low_side_amount = with_default("low_side_amount", 0.7)
     legacy_mastering = (params.get("style_mode", backend.DEFAULTS["style_mode"]) == "styled"
@@ -137,7 +132,7 @@ def map_ui_params(params, six_stem_available=None):
         "vocal_air_db": vocal_air_db,
         "bass_auto_clarity": bass_auto_clarity,
         "bass_sat_even": bass_sat_even,
-        "resonance_amount": resonance_amount,
+        "resonance_amount": with_default("resonance_amount", backend.DEFAULTS["resonance_amount"]),
         "low_side_amount": low_side_amount,
     }
     if guitar > 0:

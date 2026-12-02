@@ -1801,7 +1801,8 @@
         "<h3>参考音频</h3><p>拖入音频或点击选择一首<b>你想接近的歌</b>，音色方向会以参考为准；<b>响度仍由你选的响度档决定</b>，不会被参考的音量带走。不选参考就是无风格母带。</p>" +
         "<h3>风格强度</h3><p>控制参考母带的处理力度，主要改变压缩、瞬态与密度，<b>需要先选参考音频</b>；它不是干湿混合，调低不会把两条不同相位的波形相加，音色和声场只做有限修正。拿不准就保持默认。</p>" +
         "<h3>EQ 风格</h3><p><b>平直</b>：少改音色；<b>温暖</b>：更厚；<b>明亮</b>：更亮；<b>融合</b>：尝试更融合的整体音色。</p>" +
-        "<h3>密度与压缩范围</h3><p>轻、标准控制压缩力度；点击「密度」右上角翻转按钮可切换到压缩范围（全 / 低 / 中 / 高）。全局用一个压缩器联动整段声音；低、中、高频可多选，分界为 120 Hz 和 2 kHz（高频在 10 kHz 再分两段）。取消全部频段或选择关即可跳过密度压缩。</p>" +
+        "<h3>密度与压缩范围</h3><p>轻、标准控制压缩力度。点击「密度」右上角可选范围。全局压缩整段声音。低、中、高可多选，分界为 120 Hz 和 2 kHz，高频在 10 kHz 再分两段。仅选低时只压低频。选关或取消全部频段即可跳过压缩。</p>" +
+        "<h3>自动共振修复</h3><p>母带会检查是否有持续突出的窄频声，例如一直挤在人声上的尖响。证据充分时只轻削对应频率，默认最多 1.5 dB。密度关闭时也会检查，结果可在母带报告中查看。</p>" +
         "<h3>响度</h3><p>轻柔更舒缓，标准适合日常，响亮更满、更响。<b>更响不等于更好听</b>。</p>" +
         "<h3>怎么选</h3><p><b>先保持默认，再按喜好微调</b>。关闭面板可跳过这一步。</p>",
     },
@@ -4873,14 +4874,25 @@ function renderTelemetry() {
     const maxCut = bands.reduce((acc, b) => Math.max(acc, rpNum(b && b.max_attenuation_db) || 0), 0);
     if (res && res.applied && maxCut > 0.05) {
       resVal = `−${maxCut.toFixed(1)} dB`;
-      const mud = rpNum(res.bands && res.bands.mud && res.bands.mud.max_attenuation_db) || 0;
-      const harsh = rpNum(res.bands && res.bands.harsh && res.bands.harsh.max_attenuation_db) || 0;
-      resSub = `中低 −${mud.toFixed(1)} / 刺耳 −${harsh.toFixed(1)} dB`;
+      const mud = res.bands.low_mid_mud ?? res.bands.mud;
+      const glare = res.bands.upper_mid_glare ?? res.bands.harsh;
+      resSub = [[mud, "浑浊"], [glare, "刺耳"]]
+        .filter(([band]) => Number(band?.max_attenuation_db) > 0.05)
+        .map(([band, label]) => {
+          const hz = rpNum(band.peak_hz);
+          const location = hz > 0 ? `${Math.round(hz)} Hz` : label;
+          return `${location} −${Number(band.max_attenuation_db).toFixed(1)} dB`;
+        })
+        .join(" / ");
       resCls = "is-active";
+    } else if (res?.amount === 0) {
+      resVal = "关闭"; resSub = "共振抑制强度为零";
+    } else if (res?.reason === "no_selected_resonance_band") {
+      resVal = "旁路"; resSub = "所选范围无共振抑制频段";
     } else if (res) {
-      resVal = "未触发"; resSub = "未检出窄带共振";
+      resVal = "未触发"; resSub = "未发现需要处理的窄峰";
     } else {
-      resVal = "—"; resSub = "密度关闭或旧版报告";
+      resVal = "—"; resSub = "报告中无共振记录";
     }
   }
 
@@ -4942,7 +4954,7 @@ function renderTelemetry() {
   const cells = [
     { k: "限幅压减", v: limVal, s: limSub, cls: limCls, tip: "母带限制器最大与 P95 增益压减，越小代表动态越宽松自然。" },
     { k: "软削峰", v: scVal, s: scSub, cls: scCls, tip: "限幅前 4× 过采样瞬态软削峰实际柔化幅度。" },
-    { k: "共振抑制", v: resVal, s: resSub, cls: resCls, tip: "动态窄带共振抑制在 200–600 Hz（浑浊）与 2–5.5 kHz（刺耳）的最大衰减。" },
+    { k: "共振抑制", v: resVal, s: resSub, cls: resCls, tip: "母带在 200–600 Hz 和 2–5.5 kHz 寻找持续窄峰。这里显示本曲实际触发的最大削减及其频率。" },
     { k: "低频收束", v: lsVal, s: lsSub, cls: lsCls, tip: "低频 Side 通道收束幅度，收敛后低音结像更凝聚、单声道更稳。" },
     { k: "自适应低切", v: hyVal, s: hySub, cls: hyCls, tip: "依据曲目次声泄漏自动裁决的零相位高通截止频率。" },
     { k: "动态余量 PLR", v: plrVal, s: plrSub, cls: plrCls, tip: "真峰值减整合响度（Peak-to-Loudness Ratio）：商业流行常约 7–10 dB，低于 6 dB 偏挤压。" },

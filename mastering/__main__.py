@@ -4,7 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import ALL_DENSITY_BANDS, LOUDNESS_TARGETS, normalize_density_scope
+from . import ALL_DENSITY_BANDS, DEFAULT_RESONANCE_AMOUNT, LOUDNESS_TARGETS, normalize_density_scope
 from .density import DENSITY_MODES
 from .finalizer import DEFAULT_SOFT_CLIP_DB
 from .pipeline import master_file
@@ -33,8 +33,8 @@ def main():
                         help="global, none or a comma-separated selection of low,mid,high")
     parser.add_argument("--soft-clip-db", type=float, default=None,
                         help="Bounded 4x oversampled pre-limiter soft clip depth in dB (0=off; omit for tier default).")
-    parser.add_argument("--resonance-amount", type=float, default=0.0,
-                        help="Bounded dynamic resonance suppression 0-1 (0=off).")
+    parser.add_argument("--resonance-amount", type=float, default=DEFAULT_RESONANCE_AMOUNT,
+                        help="Automatic resonance repair strength, 0-1 (default %(default)s, 0=off).")
     parser.add_argument("--low-side-amount", type=float, default=DEFAULT_LOW_SIDE_AMOUNT,
                         help="Gentle low-end Side Mono-Maker tightening 0-1 (0=off).")
     parser.add_argument("--low-side-hz", type=float, default=DEFAULT_LOW_SIDE_HZ,
@@ -50,8 +50,8 @@ def main():
             import pipeline_cache
             from .reference_tone import identity as tonal_target_identity
         except ImportError:
-            pipeline_cache = None
-        if pipeline_cache is not None:
+            pass
+        else:
             reference_cache = pipeline_cache.StageCache(
                 True, tonal_target_identity(Path(__file__).parent, sys.executable), tier='B')
             reference_cache_artifact = Path(tempfile.mkdtemp(prefix="sb-tonal-")) / "tonaltarget.json"

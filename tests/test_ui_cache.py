@@ -175,4 +175,4 @@ def test_asset_versions_bumped_for_cache_busting():
     # + 母带参考音频支持一键清除（#btn-ref-clear）；响度走势图切歌/切版本不清空轨迹。
     assert 'style.css?v=101' in HTML
     assert 'draft_audio.js?v=8' in HTML
-    assert 'app.js?v=98' in HTML
+    assert 'app.js?v=100' in HTML

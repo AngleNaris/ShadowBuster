@@ -79,6 +79,57 @@ def test_resonance_leaves_smooth_broadband_signal_mostly_untouched():
     assert abs(delta_db) < 0.15
 
 
+def _melody_with_attacks():
+    t = np.arange(3 * SR) / SR
+    # Each note lasts longer than the evidence window, including its upper partials.
+    note = np.array([293.66, 369.99, 466.16])[t.astype(int)]
+    phase = 2 * np.pi * np.cumsum(note) / SR
+    melody = sum(0.12 / n * np.sin(n * phase) for n in range(1, 9))
+    # Short, bright hits at the same pitch in successive bars.
+    hit = np.maximum(0, 1 - (t % 0.5) / 0.060) ** 2 * np.sin(2 * np.pi * 3200 * t)
+    return t, melody + 0.16 * hit
+
+
+def test_auto_resonance_protects_musical_harmonics_and_short_attacks():
+    _, mono = _melody_with_attacks()
+    x = np.column_stack((mono, mono * 0.7))
+    out, report = tame_resonances(x, SR)
+    assert not report["applied"]
+    np.testing.assert_array_equal(out, x)
+
+
+def test_auto_resonance_tracks_a_fixed_peak_across_notes_and_short_gaps(monkeypatch):
+    from mastering import resonance
+    t, mono = _melody_with_attacks()
+    # The fixed narrow peak recurs through gaps; the musical pitches move around it.
+    envelope = np.clip(((t % 0.37) - 0.045) / 0.015, 0, 1)
+    ring = 0.12 * np.sin(2 * np.pi * 3200 * t) * envelope
+    x = np.column_stack((mono + ring, mono + ring))
+    out, report = tame_resonances(x, SR)
+    low, high = report["bands"].values()
+    assert low["max_attenuation_db"] == 0.0
+    assert 0.8 < high["max_attenuation_db"] <= report["max_cap_db"] == 1.5
+    assert high["peak_hz"] == pytest.approx(3200, abs=20)
+    gain = 10 * np.log10(_band_energy(out, 3150, 3250) / _band_energy(x, 3150, 3250))
+    assert gain < -0.6
+    monkeypatch.setattr(resonance, "BLOCK_SECONDS", 1.0)
+    segmented, chunk_report = tame_resonances(x, SR)
+    np.testing.assert_allclose(out, segmented, rtol=0, atol=1e-12)
+    assert chunk_report == report
+
+
+@pytest.mark.parametrize("overtone", [0.0, 0.12])
+def test_auto_resonance_leaves_a_sustained_note_with_sparse_spectrum_intact(overtone):
+    t = np.arange(SR * 2) / SR
+    pitch = np.where(t < 1, 372.0, 440.0)
+    phase = 2 * np.pi * np.cumsum(pitch) / SR
+    bed = 0.025 * np.random.default_rng(2).standard_normal(len(t))
+    x = (0.16 * np.sin(phase) + overtone * np.sin(phase * 2) + bed)[:, None]
+    out, report = tame_resonances(x, SR)
+    assert not report["applied"]
+    np.testing.assert_array_equal(out, x)
+
+
 # ── P2-2: Asymmetric even+odd harmonic bass saturation ───────────────────
 
 def test_asymmetric_saturation_adds_2nd_harmonic_with_unit_small_signal_gain_and_no_dc():

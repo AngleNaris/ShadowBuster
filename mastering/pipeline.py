@@ -1,9 +1,9 @@
-"""Reference tone -> user EQ -> final mix width -> density -> independent finalizer."""
+"""Automatic resonance repair -> reference tone -> user EQ -> width -> density -> finalizer."""
 from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import ALL_DENSITY_BANDS, ENGINE_VERSION
+from . import ALL_DENSITY_BANDS, DEFAULT_RESONANCE_AMOUNT, ENGINE_VERSION
 from .finalizer import DEFAULT_SOFT_CLIP_DB, finalize, write_output
 from .guard import protected_match_curve, snapshot, violations
 from .matchering_adapter import candidate, UnsuitableReference
@@ -21,7 +21,7 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
                 space_wet=0.0, width_db=0.0, density="light", reference_cache=None,
                 reference_cache_artifact=None, section_source=None, drums_source=None,
                 density_scope=ALL_DENSITY_BANDS, soft_clip_db=None,
-                resonance_amount=0.0, low_side_amount=DEFAULT_LOW_SIDE_AMOUNT,
+                resonance_amount=DEFAULT_RESONANCE_AMOUNT, low_side_amount=DEFAULT_LOW_SIDE_AMOUNT,
                 low_side_hz=DEFAULT_LOW_SIDE_HZ):
     if Path(input_path).resolve() == Path(output_path).resolve():
         raise ValueError("Input and output must be different files")
@@ -31,7 +31,8 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
     if sr != 44100 or audio.shape[1] != 2 or not len(audio) or not np.isfinite(audio).all():
         raise ValueError("Mastering requires finite 44100 Hz stereo input")
     ref_report = {"status": "disabled", "requested_strength": strength, "accepted_strength": 0.0}
-    matched = audio
+    repaired, resonance_report = tame_resonances(audio, sr, amount=resonance_amount)
+    matched = repaired
     if reference and strength > 0:
         print("MASTERING_PROGRESS 10", flush=True)
         try:
@@ -42,7 +43,7 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
                 candidate, match_source or input_path, reference,
                 temp_parent=Path(output_path).parent,
                 cache=reference_cache, artifact=reference_cache_artifact)
-            matched, ref_report = protected_match_curve(audio, frequencies, db, strength)
+            matched, ref_report = protected_match_curve(repaired, frequencies, db, strength)
             ref_report["adapter"] = metadata
         except UnsuitableReference as exc:
             ref_report.update(status="fallback", reason=str(exc))
@@ -69,19 +70,17 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
 
     def finish(data):
         focused, low_side_report = tighten_low_side(data, sr, cutoff_hz=low_side_hz, amount=low_side_amount)
-        tamed, resonance_report = tame_resonances(focused, sr, amount=resonance_amount)
-        compressed, density_report = densify(tamed, density, scope=density_scope)
+        compressed, density_report = densify(focused, density, scope=density_scope)
         report = attack_report if density_report["applied"] else {
             "applied": False, "reason": "density_inactive"}
         if report["applied"]:
-            compressed = restore_attacks(tamed, compressed, sr, attacks)
+            compressed = restore_attacks(focused, compressed, sr, attacks)
         if use_zl:
             result, stats = finalize_zl(compressed, sr, loudness, sections, soft_clip_db=soft_clip_db)
         else:
             sc = DEFAULT_SOFT_CLIP_DB if soft_clip_db is None else soft_clip_db
             result, stats = finalize(compressed, sr, loudness, soft_clip_db=sc)
         stats["drum_attack"] = report
-        stats["resonance"] = resonance_report
         stats["low_side"] = low_side_report
         return result, stats, density_report
 
@@ -91,7 +90,7 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
     if ref_report["accepted_strength"] > 0:
         # Validate after limiting against the same EQ/width/loudness controls.
         # A safe pre-limiter candidate need not remain safe after limiting.
-        base = apply_eq(audio, eq_profile, lowpass)
+        base = apply_eq(repaired, eq_profile, lowpass)
         base, base_width = widen(base, space_wet, width_db)
         baseline, base_stats, base_density = finish(base)
         before, after = snapshot(baseline), snapshot(result)
@@ -104,7 +103,8 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
     stats.update(engine=ENGINE_VERSION, style_mode="reference" if reference else (
         "eq_only" if eq_profile != "Neutral" else "off"),
         reference=ref_report, soundstage=width_report, density=density_report,
-        eq_profile=eq_profile,
-        spectral_processing=bool(ref_report["accepted_strength"] or eq_profile != "Neutral" or lowpass))
+        eq_profile=eq_profile, resonance=resonance_report,
+        spectral_processing=bool(resonance_report["applied"] or ref_report["accepted_strength"]
+                                 or eq_profile != "Neutral" or lowpass))
     print("MASTERING_PROGRESS 90", flush=True)
     return write_output(result, sr, output_path, stats)

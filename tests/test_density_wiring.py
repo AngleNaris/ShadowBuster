@@ -45,6 +45,23 @@ def test_independent_mastering_command_carries_density(monkeypatch, mode):
     assert cmd[cmd.index("--density-scope") + 1] == "low,high"
 
 
+@pytest.mark.parametrize("flags, expected", [([], 0.6), (["--resonance-amount", "0"], 0)])
+def test_cli_resonance_default_and_explicit_zero_reach_mastering(tmp_path, monkeypatch, flags, expected):
+    src = tmp_path / "in.wav"
+    src.touch()
+    calls = []
+    def run_batch(inputs, out, **options):
+        backend.stage_soren(inputs[0], tmp_path / "out.wav", style_mode="off",
+                            resonance_amount=options["resonance_amount"])
+        return []
+    monkeypatch.setattr(backend, "run_batch", run_batch)
+    monkeypatch.setattr(backend, "_run_stream", lambda cmd, *a, **k: calls.append(cmd))
+    monkeypatch.setattr(backend, "read_mastering_stats", lambda path: {})
+    assert processing_cli.main(["-i", str(src), "-o", str(tmp_path), *flags]) == 0
+    cmd = calls[0]
+    assert float(cmd[cmd.index("--resonance-amount") + 1]) == expected
+
+
 def test_loud_mastering_command_carries_original_source_and_ffmpeg(monkeypatch, tmp_path):
     calls = []
     original = tmp_path / "original.wav"

@@ -198,10 +198,10 @@ def test_width_knob_fraction_maps_to_db():
 
 
 def test_p2_knob_mappings_and_low_side_default():
-    """P2 联合方案映射：饱和→偶次温暖、密度→动态共振、低频 Side 收束默认 0.7。"""
+    """饱和控制偶次谐波，共振修复和低频 Side 收束各自使用母带默认值。"""
     default_map, _ = app_main.map_ui_params({})
     assert default_map["bass_sat_even"] == 0.5         # 默认 sat=0.2 → 0.5
-    assert default_map["resonance_amount"] == 0.6      # 默认 density=light → 0.6
+    assert default_map["resonance_amount"] == 0.6
     assert default_map["low_side_amount"] == 0.7       # 母带低频收束默认 0.7
 
     # 饱和旋钮归零 → 偶次饱和归零；调高至 0.4+ → 1.0
@@ -209,9 +209,11 @@ def test_p2_knob_mappings_and_low_side_default():
     assert app_main.map_ui_params({"sat": 0.4})[0]["bass_sat_even"] == 1.0
     assert app_main.map_ui_params({"sat": 0.8})[0]["bass_sat_even"] == 1.0
 
-    # 密度档位驱动动态共振抑制
-    assert app_main.map_ui_params({"density": "off"})[0]["resonance_amount"] == 0.0
-    assert app_main.map_ui_params({"density": "standard"})[0]["resonance_amount"] == 0.85
+    for mode in ("off", "light", "standard"):
+        for scope in ("global", "none", "low", "mid", "high", "low,high"):
+            params = {"density": mode, "density_scope": scope}
+            assert app_main.collect_pipeline_kwargs(params)[0]["resonance_amount"] == 0.6
+    assert app_main.map_ui_params({"resonance_amount": 0})[0]["resonance_amount"] == 0.0
 
     # 显式隐藏参数覆盖优先
     explicit, _ = app_main.map_ui_params(

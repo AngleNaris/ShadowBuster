@@ -17,12 +17,12 @@ from apollo_scripts.low_freq_policy import low_frequency_authorization
 from apollo_scripts.stage_metadata import (SCHEMA_VERSION, audio_metadata,
                                            read_report, write_report)
 from apollo_scripts.vocal_config import REFERENCE_MODE
-from mastering import ALL_DENSITY_BANDS, normalize_density_scope
+from mastering import ALL_DENSITY_BANDS, DEFAULT_RESONANCE_AMOUNT, normalize_density_scope
 from audio_metrics import (quality_report_path, quality_summary, read_quality_report,
                            write_quality_report)
 # 应用版本号（单一来源）：设置界面显示 / 打包与安装器读取。
 # 与 packaging/installer.iss 的 MyAppVersion 保持一致（tests/test_app_version.py 有同步校验）。
-APP_VERSION = "1.6.17"
+APP_VERSION = "1.6.18"
 GPU_ENV_VERSION = "1.6.11"
 
 # ── 处理默认值单一来源（开发规格 v2 §5.2/§12.1，P0-03；ENG-01）──────────
@@ -52,6 +52,7 @@ DEFAULTS = {
     # 母带密度压缩（mastering/density.py，ZL Compressor）：off | light | standard
     "density": "light",
     "density_scope": ALL_DENSITY_BANDS,
+    "resonance_amount": DEFAULT_RESONANCE_AMOUNT,
     "eq_profile": "Neutral",
     "style_mode": "styled",
     "style_blend": 0.85,
@@ -1205,7 +1206,7 @@ def stage_mastering(input_wav, out_wav, loudness="normal", progress=None, cancel
                     *, reference=None, match_source=None, strength=.85,
                     eq_profile="Neutral", lowpass_cutoff=None, space_wet=0.0, width_db=0.0,
                     density="light", section_source=None, drums_source=None, density_scope=ALL_DENSITY_BANDS,
-                    resonance_amount=0.0, low_side_amount=None, low_side_hz=None):
+                    resonance_amount=None, low_side_amount=None, low_side_hz=None):
     """Independent finalizer and optional protected reference matching."""
     from mastering import LOUDNESS_TARGETS
     if loudness not in LOUDNESS_TARGETS:
@@ -1235,7 +1236,7 @@ def stage_mastering(input_wav, out_wav, loudness="normal", progress=None, cancel
         cmd += ["--lowpass-cutoff", str(lowpass_cutoff)]
     if space_wet > 0 and width_db > 0:
         cmd += ["--space-wet", str(space_wet), "--width-db", str(width_db)]
-    if resonance_amount:
+    if resonance_amount is not None:
         cmd += ["--resonance-amount", str(float(resonance_amount))]
     if low_side_amount is not None:
         cmd += ["--low-side-amount", str(float(low_side_amount))]
@@ -1258,7 +1259,7 @@ def stage_soren(input_wav, out_wav, genre="Pop", loudness="normal",
                 style_blend=0.85, match_source=None,
                 final_space_wet=0.0, final_width_db=0.0, density="light", section_source=None,
                 drums_source=None, density_scope=ALL_DENSITY_BANDS,
-                resonance_amount=0.0, low_side_amount=None, low_side_hz=None):
+                resonance_amount=None, low_side_amount=None, low_side_hz=None):
     if style_mode not in ("styled", "off", "eq_only"):
         raise ValueError(f"Unknown Soren style mode: {style_mode}")
     reference_active = style_mode == "styled" and bool(reference)
@@ -1277,7 +1278,7 @@ def stage_soren(input_wav, out_wav, genre="Pop", loudness="normal",
             options["lowpass_cutoff"] = lowpass_cutoff
         if final_space_wet > 0 and final_width_db > 0:
             options.update(space_wet=final_space_wet, width_db=final_width_db)
-        if resonance_amount:
+        if resonance_amount is not None:
             options["resonance_amount"] = resonance_amount
         if low_side_amount is not None:
             options["low_side_amount"] = low_side_amount
@@ -1534,7 +1535,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
                  synth_gain_db=0.0, synth_mud_cut_db=0.0, synth_presence_db=0.0,
                  synth_harsh_cut_db=0.0, synth_width_db=0.0,
                  vocal_comp_amount=0.0, vocal_deess_amount=0.0, vocal_defizz_amount=0.0,
-                 vocal_air_db=None, bass_sat_even=0.0, resonance_amount=0.0,
+                 vocal_air_db=None, bass_sat_even=0.0, resonance_amount=None,
                  low_side_amount=None, low_side_hz=None):
     # 处理默认值一律取 DEFAULTS（单一来源，ENG-01）：不传参 = 产品默认，
     # 与 GUI/CLI 解析结果一致；显式传参（含 0）不受影响。
@@ -1995,7 +1996,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
                 drums_source = stem_dir / "drums.wav"
                 if density != "off" and density_scope != "none" and "drums" not in bypass and drums_source.is_file():
                     mastering_options["drums_source"] = drums_source
-                if resonance_amount:
+                if resonance_amount is not None:
                     mastering_options["resonance_amount"] = resonance_amount
                 if low_side_amount is not None:
                     mastering_options["low_side_amount"] = low_side_amount

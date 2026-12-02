@@ -70,6 +70,36 @@ def test_density_scope_routes_full_mix_and_selected_bands():
 
 
 @needs_plugin
+def test_master_repairs_identically_before_any_density_setting(tmp_path, monkeypatch):
+    import soundfile as sf
+    from mastering import pipeline
+
+    x = pulsing_sections()[:2 * SR]
+    t = np.arange(len(x)) / SR
+    melody = 0.035 * np.sin(2 * np.pi * np.cumsum(np.where(t < 1, 735.0, 905.0)) / SR)
+    x += (melody + 0.08 * np.sin(2 * np.pi * 3200 * t))[:, None]
+    src = tmp_path / "in.wav"
+    sf.write(src, x, SR, subtype="FLOAT")
+    before_compression = []
+
+    def record_input(audio, mode, **kwargs):
+        before_compression.append(audio.copy())
+        return densify(audio, mode, **kwargs)
+
+    monkeypatch.setattr(pipeline, "densify", record_input)
+    reports = []
+    for mode, scope in (("off", "low"), ("standard", "low"), ("light", "global"), ("standard", "none")):
+        stats = pipeline.master_file(src, tmp_path / f"{mode}-{scope}.wav", density=mode, density_scope=scope)
+        reports.append(stats["resonance"])
+        if mode == "standard" and scope == "low":
+            assert stats["density"]["bands"]["low"]["gain_reduction_p95_db"] > 0.5
+    assert reports[0]["bands"]["upper_mid_glare"]["max_attenuation_db"] > 0.5
+    assert all(report == reports[0] for report in reports)
+    for audio in before_compression[1:]:
+        np.testing.assert_array_equal(audio, before_compression[0])
+
+
+@needs_plugin
 @pytest.mark.parametrize("mode", [m for m in DENSITY_MODES if m != "off"])
 def test_reduces_in_section_swing_but_keeps_section_contrast(mode):
     x = pulsing_sections()
