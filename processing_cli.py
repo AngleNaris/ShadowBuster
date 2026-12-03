@@ -17,15 +17,95 @@ def bounded(lo, hi):
     return parse
 
 
+def audition_cli(backend, command, argv):
+    parser = argparse.ArgumentParser(prog='ShadowBuster --cli ' + command,
+        description='Measure audio with the mastering analyzer.' if command == 'inspect' else
+                    'Prepare the desktop audition buffers (base64 float32 stereo, max 30 seconds).')
+    parser.add_argument('audio', type=Path)
+    parser.add_argument('--result-json', type=Path, help='Write the full result to a new file')
+    if command == 'draft':
+        parser.add_argument('--start', type=float, required=True)
+        parser.add_argument('--end', type=float, required=True)
+        parser.add_argument('--cpu', action='store_true')
+        parser.add_argument('--quality', type=int, choices=(0,1,2), default=backend.DEFAULTS['quality'])
+        parser.add_argument('--reference', type=Path)
+    options = parser.parse_args(argv)
+    try:
+        if options.result_json and options.result_json.exists():
+            raise ValueError('Result file already exists')
+        if command == 'inspect':
+            import soundfile as sf
+            from audio_metrics import measure_audio
+            samples, rate = sf.read(options.audio, dtype='float32', always_2d=True)
+            data = measure_audio(samples, rate)
+        else:
+            import draft_preview
+            if not (math.isfinite(options.end) and 0 <= options.start < options.end):
+                parser.error('Expected finite start < end')
+            params = dict(quality=options.quality, device='cpu' if options.cpu else backend.auto_device(),
+                          reference=options.reference, style_mode='styled' if options.reference else 'off')
+            data = draft_preview.prepare(backend, options.audio, options.start, options.end, params)
+        result = {'ok': True, 'schemaVersion': 1, 'data': data}
+        if options.result_json:
+            import os
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=options.result_json.parent, mode='w', encoding='utf-8', delete=False) as out:
+                temp_path = Path(out.name)
+                try:
+                    json.dump(result, out, ensure_ascii=False, allow_nan=False)
+                    out.flush()
+                except BaseException:
+                    out.close()
+                    temp_path.unlink(missing_ok=True)
+                    raise
+            try:
+                os.link(temp_path, options.result_json)
+            finally:
+                temp_path.unlink(missing_ok=True)
+            result['data'] = {'path':str(options.result_json)}
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        return 0
+    except (OSError, ValueError, RuntimeError) as error:
+        print(json.dumps({'schemaVersion':1,'ok':False,'error':str(error)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+
 def main(argv=None):
     import studio_backend as backend
     args = list(sys.argv[1:] if argv is None else argv)
-    parser = argparse.ArgumentParser(description="ShadowBuster headless audio processing")
+    business = [arg for arg in args if arg != '--cli']
+    if business and business[0] == 'preset':
+        from panel_presets import main as presets
+        return presets(business[1:])
+    if business and business[0] == 'cache':
+        import pipeline_cache
+        cache = argparse.ArgumentParser(prog='ShadowBuster --cli cache')
+        ops = cache.add_subparsers(dest='op', required=True)
+        ops.add_parser('info')
+        ops.add_parser('clear',help='Remove processing cache entries')
+        ops.add_parser('capacity',help='Set capacity in GiB (0..100)').add_argument('gib',type=bounded(0,100))
+        config = cache.parse_args(business[1:])
+        try:
+            if config.op == 'clear':
+                result = pipeline_cache.clear_cache()
+            elif config.op == 'capacity':
+                result = pipeline_cache.set_capacity_gb(config.gib)
+            else:
+                result = pipeline_cache.get_info()
+        except (OSError, ValueError, TimeoutError) as error:
+            print(json.dumps({'schemaVersion': 1, 'ok': False, 'error': str(error)}), file=sys.stderr)
+            return 1
+        print(json.dumps({'schemaVersion':1,'ok':True,'data':result}))
+        return 0
+    if business and business[0] in ('inspect','draft'):
+        return audition_cli(backend, business[0], business[1:])
+    parser = argparse.ArgumentParser(description="ShadowBuster headless audio processing",
+        epilog="Additional commands: --cli preset --help; --cli cache --help; --cli inspect AUDIO --help; --cli draft AUDIO --help.")
     parser.add_argument('--cli', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--version', action='version', version=backend.APP_VERSION)
     parser.add_argument('-i', '--input', action='append', required=True)
     parser.add_argument('-o', '--output', required=True, help='Output directory')
     parser.add_argument('--result-json', type=Path, help='New JSON result file (recommended for windowed EXE)')
+    parser.add_argument('--preset-slot',type=int,choices=range(1,10), help='Use a saved workbench panel slot; explicit processing options override its mapped values')
     parser.add_argument('--overwrite', action='store_true')
     # 处理默认值来自 backend.DEFAULTS 单一来源（ENG-01）：CLI 与 GUI/后端
     # 解析结果一致，改动默认值只动一处。
@@ -169,6 +249,14 @@ def main(argv=None):
                 kwargs['space_amount'] = opts.space_wet
             # 输出目录与输入一致地解析为绝对路径：阶段子进程（Lew 等）的
             # 工作目录不在应用根，相对路径会在子进程里指错位置。
+            kwargs.pop('preset_slot', None)
+            if opts.preset_slot:
+                from panel_presets import slots
+                from panel_params import collect_pipeline_kwargs
+                mapped, notices = collect_pipeline_kwargs(slots('get',opts.preset_slot)['params'])
+                explicit = {arg.split('=',1)[0][2:].replace('-','_') for arg in args if arg.startswith('--')}
+                kwargs.update({key:value for key,value in mapped.items() if key not in explicit and key not in ('device','cache_enabled','reference')})
+                if notices: report['notices'] = notices
             results = backend.run_batch(inputs, str(Path(opts.output).resolve()), **kwargs)
             report['outputs'] = []
             for i, o, e in results:

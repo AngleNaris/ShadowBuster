@@ -115,3 +115,7 @@ python -m pytest tests\ -q
 当前仓库尚未声明项目级开源许可证。外部模型、Apollo、Soren、FFmpeg 与其他第三方组件继续服从各自条款。
 
 项目仓库：[AngleNaris/ShadowBuster](https://github.com/AngleNaris/ShadowBuster)
+
+Agent 可运行 `ShadowBuster.exe --cli inspect AUDIO --result-json NEW.json` 获取采样率、响度等测量结果。`--cli draft AUDIO --start 0 --end 5 --cpu --result-json NEW.json` 使用桌面草稿处理链，输出指定区间的立体声浮点缓冲及测量数据。草稿需要现有重建和分轨模型；命令最多返回 30 秒。两条命令均支持独立 --help。
+
+运行 `ShadowBuster.exe --cli preset --help` 管理桌面的九个预设槽，处理时传 `--preset-slot N`。用 `--cli cache info` 查询缓存，`--cli cache capacity GIB` 设置容量，`--cli cache clear` 清理处理结果。预设槽独立于处理结果。

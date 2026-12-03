@@ -26,6 +26,10 @@
     new QWebChannel(qt.webChannelTransport, (channel) => {
       api = channel.objects.bridge;
       window.pyApi = api;
+      if (api.panelPresets) {
+        void syncSlots("list", 0, readSlots());
+        window.addEventListener("focus", () => { void syncSlots("list", 0, null); });
+      }
       api.fileProgress.connect((fi, ftotal, fname) => {
         const changedFile = state.currentFileIndex !== fi;
         state.fi = fi; state.ftotal = ftotal;
@@ -1161,7 +1165,14 @@
     density_scope: setDensityScope,
     bypass: setBypassList,
   };
+  let desktopSlots = null;
+  async function syncSlots(op, slot, value) {
+    const result = JSON.parse(await api.panelPresets(op, Number(slot), JSON.stringify(value)));
+    if (!result.ok) { announce(result.error); return; }
+    desktopSlots = result.data; paintPads();
+  }
   function readSlots() {
+    if (desktopSlots !== null) return {...desktopSlots};
     try {
       const raw = JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY) || "null");
       if (raw && raw.version === 2 && raw.slots &&
@@ -1169,7 +1180,11 @@
     } catch (e) {}
     return {};
   }
-  function writeSlots(slots) {
+  function writeSlots(slots, n) {
+    if (api?.panelPresets) {
+      void syncSlots(slots[n] ? "save" : "delete", n, slots[n] || null);
+      return;
+    }
     try { localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify({ version: 2, slots })); } catch (e) {}
   }
   function capturePanel() {
@@ -1214,7 +1229,7 @@
         armedSlot = 0;
         clearTimeout(armedTimer);
         slots[n] = { savedAt: Date.now(), params: capturePanel() };
-        writeSlots(slots);
+        writeSlots(slots, n);
         paintPads();
         return;
       }
@@ -1223,7 +1238,7 @@
         applyPanel(slots[n].params);
       } else {
         slots[n] = { savedAt: Date.now(), params: capturePanel() };
-        writeSlots(slots);
+        writeSlots(slots, n);
         paintPads();
       }
     });
@@ -1235,7 +1250,7 @@
         armedSlot = 0;
         clearTimeout(armedTimer);
         delete slots[n];
-        writeSlots(slots);
+        writeSlots(slots, n);
         paintPads();
         return;
       }
