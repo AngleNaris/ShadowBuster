@@ -248,7 +248,10 @@ def auto_device():
 
 
 def ffmpeg_bin():
-    """ffmpeg 可执行：优先 runtime 内置 → 环境变量 → PATH。"""
+    """选择 Manager 的共享 FFmpeg，缺失时使用应用原有来源。"""
+    shared = os.environ.get("SHADOW_RUNTIME_FFMPEG")
+    if shared and Path(shared).is_absolute() and Path(shared).is_file():
+        return shared
     if ASSETS is not None:
         exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
         cand = ASSETS / "ffmpeg" / "bin" / exe_name
