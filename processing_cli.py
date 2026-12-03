@@ -34,10 +34,7 @@ def audition_cli(backend, command, argv):
         if options.result_json and options.result_json.exists():
             raise ValueError('Result file already exists')
         if command == 'inspect':
-            import soundfile as sf
-            from audio_metrics import measure_audio
-            samples, rate = sf.read(options.audio, dtype='float32', always_2d=True)
-            data = measure_audio(samples, rate)
+            data = backend.measure_audio_file(options.audio)
         else:
             import draft_preview
             if not (math.isfinite(options.end) and 0 <= options.start < options.end):

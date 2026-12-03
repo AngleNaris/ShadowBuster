@@ -22,7 +22,7 @@ from audio_metrics import (quality_report_path, quality_summary, read_quality_re
                            write_quality_report)
 # 应用版本号（单一来源）：设置界面显示 / 打包与安装器读取。
 # 与 packaging/installer.iss 的 MyAppVersion 保持一致（tests/test_app_version.py 有同步校验）。
-APP_VERSION = "1.6.18"
+APP_VERSION = "1.6.19"
 GPU_ENV_VERSION = "1.6.11"
 
 # ── 处理默认值单一来源（开发规格 v2 §5.2/§12.1，P0-03；ENG-01）──────────
@@ -304,6 +304,25 @@ def _write_pipeline_quality_report(input_wav, output_wav, **kwargs):
                             creationflags=_NO_WINDOW)
     if result.returncode != 0:
         raise PipelineError(f"质量报告生成失败: {result.stderr[-1000:]}")
+    return json.loads(result.stdout)
+
+
+def measure_audio_file(audio_path):
+    """Keep SciPy audio inspection in the audio runtime when the shell is frozen."""
+    resolved = str(Path(audio_path).resolve())
+    if not getattr(sys, "frozen", False):
+        import soundfile as sf
+        from audio_metrics import _json_safe, measure_audio
+        samples, rate = sf.read(resolved, dtype="float32", always_2d=True)
+        return _json_safe(measure_audio(samples, int(rate)))
+    code = ("import json,sys,soundfile as sf; from audio_metrics import _json_safe, measure_audio; "
+            "samples, rate = sf.read(json.load(sys.stdin)['audio'], dtype='float32', always_2d=True); "
+            "print(json.dumps(_json_safe(measure_audio(samples, int(rate))), ensure_ascii=False, allow_nan=False))")
+    result = subprocess.run([str(PYTHON), "-c", code], cwd=str(MASTERING_ROOT),
+                            input=json.dumps({"audio": resolved}), capture_output=True, text=True,
+                            encoding="utf-8", creationflags=_NO_WINDOW)
+    if result.returncode != 0:
+        raise PipelineError(f"音频测量失败: {result.stderr[-1000:]}")
     return json.loads(result.stdout)
 
 

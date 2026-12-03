@@ -12,7 +12,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
 HTML = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
-MAIN = (ROOT / "main.py").read_text(encoding="utf-8")
+PANEL_PARAMS = (ROOT / "panel_params.py").read_text(encoding="utf-8")
 
 
 def bass_rack_html():
@@ -31,9 +31,9 @@ def test_toggle_removed_from_ui():
 
 def test_mapping_forces_clarity_on_with_explicit_override():
     m = re.search(r"# 自动清晰恒开[\s\S]*?bass_auto_clarity = True if "
-                  r"bass_auto_clarity is None else bool\(bass_auto_clarity\)", MAIN)
+                  r"bass_auto_clarity is None else bool\(bass_auto_clarity\)", PANEL_PARAMS)
     assert m, "GUI 映射恒开（显式隐藏参数可覆盖）"
-    assert '"bass_auto_clarity": bass_auto_clarity' in MAIN
+    assert '"bass_auto_clarity": bass_auto_clarity' in PANEL_PARAMS
 
 
 def test_cli_default_stays_off():
