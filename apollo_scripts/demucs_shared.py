@@ -1,0 +1,31 @@
+"""Demucs model runner for the Manager-selected Python. Preserve floating-point stem levels."""
+import sys
+from pathlib import Path
+
+import soundfile as sf
+import torch
+from demucs.apply import apply_model
+from demucs.audio import convert_audio
+from demucs.pretrained import get_model
+
+
+def separate(source, output, model_name, device):
+    model = get_model(model_name).cpu().eval()
+    samples, rate = sf.read(source, dtype="float32", always_2d=True)
+    audio = convert_audio(torch.from_numpy(samples.T.copy()), rate, model.samplerate, model.audio_channels)
+    reference = audio.mean(0)
+    mean, deviation = reference.mean(), reference.std()
+    normalized = (audio - mean) / deviation.clamp_min(1e-8)
+    with torch.inference_mode():
+        stems = apply_model(model, normalized[None], device=device, progress=True)[0].cpu()
+    directory = output / model_name / source.stem
+    directory.mkdir(parents=True, exist_ok=True)
+    for stem, name in zip(stems, model.sources):
+        sf.write(directory / (name + ".wav"), (stem * deviation + mean).T.numpy(), model.samplerate, subtype="FLOAT")
+
+
+if __name__ == "__main__":
+    audio_file, output_dir, model_id, device = sys.argv[1:]
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    separate(Path(audio_file), Path(output_dir), model_id, device)

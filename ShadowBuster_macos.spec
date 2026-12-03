@@ -22,7 +22,7 @@ a = Analysis(
     [str(root / "main.py")],
     pathex=[str(root)],
     binaries=[],
-    datas=[(str(root / "ui"), "ui")],
+    datas=[(str(root / "ui"), "ui"), (str(root / "apollo_scripts" / "demucs_shared.py"), "apollo_scripts")],
     hiddenimports=["numpy", "soundfile",
                    # macOS Dock 图标绕过系统模板化（NSDockTile.contentView）
                    "objc", "Foundation", "AppKit"],

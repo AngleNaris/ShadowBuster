@@ -147,6 +147,14 @@ def _user_gpu_py():
     两处任一可用即采用，仅替换解释器，Apollo/Soren/权重仍读安装目录。
     macOS 无 CUDA 运行时下载机制（MPS/CPU 随系统内置），直接返回 None。
     """
+    shared = os.environ.get("SHADOW_RUNTIME_GPU_PYTHON")
+    if shared and Path(shared).is_absolute() and Path(shared).is_file():
+        import gpu_env
+        try:
+            gpu_env.validate_runtime(shared)
+            return Path(shared)
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            pass
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return None
     try:
@@ -188,9 +196,9 @@ def _resolve_runtime():
                     py = root / "env" / "Scripts" / "python.exe"
             else:
                 py = root / "env" / "bin" / "python"
-            return (py if py.exists() else sys.executable), apollo, soren, root
+            return (upy or (py if py.exists() else sys.executable)), apollo, soren, root
     return (
-        Path(os.environ.get("SB_PYTHON", DEV_PYTHON)),
+        upy or Path(os.environ.get("SB_PYTHON", DEV_PYTHON)),
         Path(os.environ.get("SB_APOLLO", DEV_APOLLO)),
         _dev_soren_dir(),
         None,
@@ -729,7 +737,12 @@ def stage_demucs(input_wav, out_dir, model="htdemucs", progress=None, cancel=Non
     # macOS Apple Silicon：demucs CLI 缺省按 cuda→cpu 选择，MPS 永远选不上，
     # 显式传 -d mps 走 GPU（实测分轨与 CPU 数值一致、约 2 倍速）；CUDA 保持
     # demucs 自带探测，Windows 行为不变。
-    if device == "mps":
+    shared_python = os.environ.get("SHADOW_RUNTIME_GPU_PYTHON")
+    if shared_python and Path(shared_python) == Path(PYTHON):
+        worker = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "apollo_scripts" / "demucs_shared.py"
+        cmd = [PYTHON, "-I", "-B", str(worker), str(Path(input_wav).resolve()),
+               str(out_dir.resolve()), model, device or "auto"]
+    elif device == "mps":
         cmd += ["-d", "mps"]
     # 流式解析 demucs 的 tqdm 百分比 → 真实阶段进度
     _run_stream(cmd, out_dir, env=env, cancel=cancel,
