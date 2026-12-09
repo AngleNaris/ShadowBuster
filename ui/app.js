@@ -851,9 +851,10 @@
       });
     });
 
-    // 草稿锁定只作用于质量档与参考选择；参考卡同时服从母带面板旁路。
+    // 草稿跳过 Lew；参考卡同时服从母带面板旁路。
     $("knob-quality").setAttribute("aria-disabled",
       String(!panelOn.lew || state.draftLocked));
+    $("knob-guidance").setAttribute("aria-disabled", String(!panelOn.lew || state.draftLocked));
     const refOff = !panelOn.soren || state.draftLocked;
     $("ref-card").inert = refOff;
     $("ref-card").setAttribute("aria-disabled", String(refOff));
@@ -1795,7 +1796,7 @@
 
   /* ─── 参数说明浮层：打开 / 拖动 / 关闭 ─── */
   const HELP_CONTENT = {
-    player: {title:'试听播放器',html:'<p>在版本选择右侧用滚轮切换歌曲，点击文件名框展开文件列表，可添加、移除或清空。切歌后暂停。原声可直接播放；点击草稿自动准备，准备中再点可取消。就绪后原声与草稿共用播放时钟，切换保持位置。</p><p>时间轴：暗色表示未准备，主题色逐步填充表示准备中，亮起表示缓存就绪，警示色表示需要重新准备。悬停时间轴可查看状态。</p><p>可实时调整重建引导、吉他、Sub、饱和、鼓身、瞬态、人声、声场、宽度、EQ和参考强度。降噪为简化模拟；响度采用正式档位目标和实时测量，实时限幅与正式导出仍有差异。</p><p>在时间尺上方拖选循环区间，拖两端调整、拖中间移动。双击循环带或聚焦后按 Enter 精确编辑；方向键移动区间，Delete 清除。下方时间尺用于播放定位。监听旋钮支持拖动、滚轮与方向键，双击恢复 100%，不影响导出。Δ 按钮仅在草稿就绪并选中时可用，监听草稿减去同步原声的差值（含增益、削减与相位变化），切换音源自动关闭。准备或草稿模式下质量档、参考选择与预设暂时锁定，切回原声可修改；其他旋钮实时生效。</p>'},
+    player: {title:'试听播放器',html:'<p>在版本选择右侧用滚轮切换歌曲，点击文件名框展开文件列表，可添加、移除或清空。切歌后暂停。原声可直接播放；点击草稿自动准备，准备中再点可取消。就绪后原声与草稿共用播放时钟，切换保持位置。</p><p>时间轴：暗色表示未准备，主题色逐步填充表示准备中，亮起表示缓存就绪，警示色表示需要重新准备。悬停时间轴可查看状态。</p><p>草稿跳过 Lew 高频重建，重建引导仅在正式导出时生效。可实时调整吉他、Sub、饱和、鼓身、瞬态、人声、声场、宽度、EQ和参考强度。降噪为简化模拟；响度采用正式档位目标和实时测量，实时限幅与正式导出仍有差异。</p><p>在时间尺上方拖选循环区间，拖两端调整、拖中间移动。双击循环带或聚焦后按 Enter 精确编辑；方向键移动区间，Delete 清除。下方时间尺用于播放定位。监听旋钮支持拖动、滚轮与方向键，双击恢复 100%，不影响导出。Δ 按钮仅在草稿就绪并选中时可用，监听草稿减去同步原声的差值（含增益、削减与相位变化），切换音源自动关闭。准备或草稿模式下重建引导、质量档、参考选择与预设暂时锁定，切回原声可修改；其他旋钮实时生效。</p>'},
     lew: {
       title: "高频 · 怎么调",
       html:
@@ -2864,26 +2865,28 @@ async function refreshPreviewOutputs() {
   renderPlayerSources();
 }
 function draftKey() {
-  const p=collectParams();return JSON.stringify([state.selectedFile,p.quality,p.reference,p.style_mode==='styled'&&!p.reference,(p.bypass||[]).includes('lew')]);
+  const p=collectParams();return JSON.stringify([state.selectedFile,p.reference,p.style_mode==='styled'&&!p.reference]);
 }
 async function startDraft() {
   if(draft.busy){api.cancel();cacheState('preparing','正在取消准备',cacheFraction);return;}
   if(state.processing||!transport.file){playerError('请先选择歌曲，并等待当前处理完成');return;}
   if(!transport.duration){playerError('正在读取歌曲，请稍后重试');return;}
+  const start=transport.loop ? transport.range[0] : playerPosition();
   if(playerPlaying())switchToNativeOriginal();else draft.player.stop();
   draft.ready=false;draft.busy=true;draft.key=draftKey();draft.id++;
   cacheState('preparing','正在准备试听缓存');playerError('');renderPlayerSources();paintTransport();
-  api.draftPrepare(state.selectedFile,0,transport.duration,collectParams(),draft.id);
+  api.draftPrepare(state.selectedFile,start,transport.loop ? transport.range[1] : transport.duration,collectParams(),draft.id);
 }
 async function onDraftReady(raw) {
   const p=JSON.parse(raw);if(p.id!==draft.id)return;
-  if(draft.key!==draftKey()){draft.busy=false;cacheState('stale','输入或精度已变化，请准备缓存');paintTransport();renderPlayerSources();return;}
+  if(draft.key!==draftKey()){draft.busy=false;cacheState('stale','输入或参考已变化，请准备缓存');paintTransport();renderPlayerSources();return;}
   try {
     await draft.player.load(p);
-    if(p.id!==draft.id||draft.key!==draftKey()){draft.player.stop();draft.busy=false;cacheState('stale','输入或精度已变化，请准备缓存');paintTransport();renderPlayerSources();return;}
+    if(p.id!==draft.id||draft.key!==draftKey()){draft.player.stop();draft.busy=false;cacheState('stale','输入或参考已变化，请准备缓存');paintTransport();renderPlayerSources();return;}
     const resumeAt=playerPosition(),resumePlaying=playerPlaying();if(!p.restored||['original','draft'].includes(transport.source))nativeAudio.pause();
     draft.busy=false;draft.ready=true;if(!p.restored)transport.source='draft';draft.player.original(transport.source==='original');
-    draft.player.params(collectParams());draft.player.volume(getMonitorVolume()/100);draft.player.seek(resumeAt);
+    draft.player.params(collectParams());draft.player.volume(getMonitorVolume()/100);draft.player.seek(!p.restored && !resumePlaying && (resumeAt<p.windowStart || resumeAt>=p.windowEnd)
+      ? p.auditionStart : resumeAt);
     transport.duration=draft.player.duration;renderPlayerRuler();
     cacheState('ready','试听缓存就绪',1);playerError('');
     renderPlayerSources();setPlayerLoop();if(resumePlaying&&usesDraftEngine())await draft.player.play(true);paintTransport();
@@ -3025,9 +3028,9 @@ let lastDraftParams='';
 setInterval(()=>{
   if(!draft.ready)return;
   if(draft.key!==draftKey()){
-    draft.ready=false;cacheState('stale','输入、精度或参考已变化，请重新准备');
+    draft.ready=false;cacheState('stale','输入或参考已变化，请重新准备');
     if(usesDraftEngine())chooseSource('original',true);else draft.player.stop();
-    playerError('输入、精度或参考已变化，请重新准备。');
+    playerError('输入或参考已变化，请重新准备。');
     renderPlayerSources();paintTransport();return;
   }
   const p=collectParams(),key=JSON.stringify(p);if(key!==lastDraftParams){lastDraftParams=key;draft.player.params(p);}

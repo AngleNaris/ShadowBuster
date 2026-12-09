@@ -863,9 +863,8 @@ class Bridge(QObject):
             p = Path(filename).resolve()
             stat = p.stat()
             return (str(p), stat.st_size, stat.st_mtime_ns)
-        return (identity(path), params.get('quality'), identity(params.get('reference')),
-                params.get('style_mode') == 'styled' and not params.get('reference'),
-                'lew' in params.get('bypass', []))
+        return (identity(path), identity(params.get('reference')),
+                params.get('style_mode') == 'styled' and not params.get('reference'))
 
     @Slot(str, 'QVariantMap', int, result=str)
     def draftLookup(self, path, params, request_id):

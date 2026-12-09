@@ -20,20 +20,21 @@ CHUNK_SECONDS = 1  # Keep first-seek WebChannel payloads small; prefetch the nex
 # window around the requested selection synchronously, and completes the whole song on
 # a background thread. Chunks beyond the window simply wait for the background (the
 # player only keeps two outstanding requests), so the protocol is unchanged.
-CONTEXT_SECONDS = 8.0     # padding on each side of the selection (crossfade / lead-in)
-MIN_WINDOW_SECONDS = 16.0  # even a short selection gets a useful audition runway
+CONTEXT_SECONDS = 2  # lead-in for separation context
+WINDOW_SECONDS = 16  # even a short selection gets a useful audition runway
 FULL_SYNC_SECONDS = 45.0   # songs this short are cheaper to prepare whole (no double AI)
 
 
-def _collect_files(mix, original, wet_stems, dry_stems):
+def _collect_files(mix, original, wet_stems, dry_stems=None):
     """Map audition buffers to their on-disk paths (wet stem + its dry counterpart)."""
     files = {'mix': Path(mix), 'original': Path(original)}
-    wet, dry = Path(wet_stems), Path(dry_stems)
+    wet = Path(wet_stems)
     for name in ('bass', 'drums', 'vocals', 'other', 'guitar', 'piano'):
         stem = wet / (name + '.wav')
         if stem.is_file():
             files[name] = stem
-            files['dry_' + name] = dry / (name + '.wav')
+            if dry_stems is not None:
+                files['dry_' + name] = Path(dry_stems) / (name + '.wav')
     return files
 
 
@@ -130,8 +131,8 @@ def _read_slice(path, start, end):
 def _payload(path, start, end, frames, curve, levels):
     return {'draft': True, 'path': str(path), 'start': start, 'end': start + frames / 44100,
             'sampleRate': 44100, 'frames': frames, 'gain': 1.0, 'curve': curve,
-            'endpoints': True, 'levels': levels,
-            'notices': ['草稿为近似试听；降噪、瞬态、响度和保护以正式导出为准。']}
+            'endpoints': False, 'levels': levels,
+            'notices': ['草稿跳过 Lew 高频重建；降噪、瞬态、响度和保护以正式导出为准。']}
 
 
 def _bounded_tone_curve(backend, work, original, reference, style_mode, cancel):
@@ -174,7 +175,7 @@ def prepare(backend, path, start, end, options, *, progress=None, cancel=None,
     info = sf.info(path)
     duration = info.duration
     if session is not None:
-        return _prepare_session(backend, Path(path), start, end, options, info,
+        return _prepare_session(backend, Path(path), start, options, info,
                                 session, progress=progress, cancel=cancel, gpu_release=gpu_release)
     if not 0 <= start < min(end, duration):
         raise ValueError('试听选段无效')
@@ -182,7 +183,7 @@ def prepare(backend, path, start, end, options, *, progress=None, cancel=None,
     with tempfile.TemporaryDirectory(prefix='sb-draft-') as temp:
         work = Path(temp)
         original, mix, dry_stems, stems = prepared_audio.endpoints(
-            backend, Path(path), work, device=options['device'], quality=options['quality'],
+            backend, Path(path), work, device=options['device'], reconstruct=False,
             progress=progress, cancel=cancel)
         if cancel and cancel():
             raise backend.PipelineError('用户取消')
@@ -206,20 +207,20 @@ def prepare(backend, path, start, end, options, *, progress=None, cancel=None,
                             for name, x in audio.items()}}
 
 
-def _prepare_session(backend, path, start, end, options, info, session, *,
+def _prepare_session(backend, path, start, options, info, session, *,
                      progress, cancel, gpu_release):
     duration = info.duration
-    total_frames = int(info.frames)
+    total_frames = round(duration * 44100)
     session.configure(total_frames, cancel, gpu_release)
     work = Path(session.temp.name)
 
     # Short songs: preparing the whole track is cheaper than a window plus a rebuild,
     # and it keeps the "no extra AI on chunk reads" property exact.
     if total_frames <= FULL_SYNC_SECONDS * 44100:
-        original, mix, dry_stems, stems = prepared_audio.endpoints(
-            backend, path, work / 'full', device=options['device'], quality=options['quality'],
+        original, mix, _, stems = prepared_audio.endpoints(
+            backend, path, work / 'full', device=options['device'], reconstruct=False,
             progress=progress, cancel=cancel)
-        session.set_full(_collect_files(mix, original, stems, dry_stems))
+        session.set_full(_collect_files(mix, original, stems))
         curve = _bounded_tone_curve(backend, work, original, options.get('reference'),
                                     options.get('style_mode'), cancel)
         levels = _measured_levels(backend, work, original, mix, cancel)
@@ -227,37 +228,36 @@ def _prepare_session(backend, path, start, end, options, info, session, *,
                 'stream': True, 'chunkFrames': session.chunk_frames}
 
     # Long songs: leading window synchronously, full song on a background thread.
-    sel_start = max(0.0, min(float(start), duration))
-    sel_end = max(sel_start, min(float(end) if end else duration, duration))
-    win_lo = max(0.0, sel_start - CONTEXT_SECONDS)
-    win_hi = min(duration, sel_end + CONTEXT_SECONDS)
-    if win_hi - win_lo < MIN_WINDOW_SECONDS:
-        win_hi = min(duration, win_lo + MIN_WINDOW_SECONDS)
-        win_lo = max(0.0, win_hi - MIN_WINDOW_SECONDS)
-    a, b = round(win_lo * 44100), max(round(win_hi * 44100), round(win_lo * 44100) + 1)
+    # Requests are whole one-second chunks, including after a fractional seek.
+    # Keep the initial material bounded even when a caller passes the whole song.
+    anchor = max(0.0, min(float(start), duration))
+    latest_start = max(0, -(-total_frames // 44100) - WINDOW_SECONDS)
+    win_lo = min(latest_start, max(0, int(anchor - CONTEXT_SECONDS)))
+    win_hi = min(duration, win_lo + WINDOW_SECONDS)
+    a, b = win_lo * 44100, round(win_hi * 44100)
     window_source = work / 'window_source.wav'
-    data, rate = _read_slice(path, a, b)
+    data, rate = _read_slice(path, win_lo * info.samplerate, round(win_hi * info.samplerate))
     # PCM_24 (no timestamped WAV PEAK chunk) keeps the slice bytes identical across
     # prepares, so its content-id caches the window AI for a repeat audition. A FLOAT
     # write would embed a creation time and force the small window to re-run every time.
     sf.write(window_source, data, rate, subtype='PCM_24')
-    original, mix, dry_stems, stems = prepared_audio.endpoints(
+    original, mix, _, stems = prepared_audio.endpoints(
         backend, window_source, work / 'window', device=options['device'],
-        quality=options['quality'], progress=progress, cancel=cancel)
-    session.set_window(_collect_files(mix, original, stems, dry_stems), a, b - a)
+        reconstruct=False, progress=progress, cancel=cancel)
+    session.set_window(_collect_files(mix, original, stems), a, b - a)
     curve = _bounded_tone_curve(backend, work, original, options.get('reference'),
                                 options.get('style_mode'), cancel)
     levels = _measured_levels(backend, work, original, mix, cancel)
 
     def background():
         try:
-            full_original, full_mix, full_dry, full_stems = prepared_audio.endpoints(
+            full_original, full_mix, _, full_stems = prepared_audio.endpoints(
                 backend, path, work / 'full', device=options['device'],
-                quality=options['quality'], cancel=cancel)
+                reconstruct=False, cancel=cancel)
             if cancel and cancel():
                 session.fail(backend.PipelineError('用户取消'))
                 return
-            session.set_full(_collect_files(full_mix, full_original, full_stems, full_dry))
+            session.set_full(_collect_files(full_mix, full_original, full_stems))
         except BaseException as exc:                 # surface to any blocked reader
             session.fail(exc)
         finally:
@@ -269,4 +269,6 @@ def _prepare_session(backend, path, start, end, options, info, session, *,
     # if start() raised above, the caller's finally still releases exactly once.
     session.deferred_release = True
     return {**_payload(path, 0.0, duration, total_frames, curve, levels),
+            'auditionStart': min(anchor, (total_frames - 1) / 44100),
+            'windowStart': win_lo, 'windowEnd': win_hi,
             'stream': True, 'chunkFrames': session.chunk_frames}

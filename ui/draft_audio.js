@@ -158,7 +158,7 @@
 
   class DraftStream {
     constructor(data, emit) {
-      this.data=data; this.emit=emit; this.pos=0; this.playing=false; this.original=false;
+      this.data=data; this.emit=emit; this.pos=Math.round((data.auditionStart || 0)*44100); this.playing=false; this.original=false;
       this.delta=false;
       this.generation=0; this.chunks=new Map(); this.requested=new Set();
       this.controls={}; this.loop=null; this.tick=0; this.fade=128;

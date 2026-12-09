@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | `ShadowBuster.exe --cli -i <音频> [-i ...] -o <目录> [选项]` | 完整音频处理管线（默认不覆盖已有成品，需 `--overwrite`；支持 `--preset-slot 1..9` 加载工作台槽位并以显式参数覆盖） | 强烈建议传 `--result-json <新路径>`（无控制台 EXE 不保证终端可见）；退出码分两阶段：`0`=成功；**解析阶段**（`argparse` 语法错误或 `bounded(lo, hi)` 单参数越界）直接返回 **`2`** 且不生成结果 JSON；**执行阶段**（跨参数校验如 `adaptive_all` 的 `low >= high`、输出冲突、结果 JSON 已存在、I/O 或处理失败）返回 **`1`**（未冲突时写入错误结果 JSON） |
 | `ShadowBuster.exe --cli inspect <音频> [--result-json <新路径>]` | 输出 `audio_metrics.measure_audio` 测量结果（采样率、响度、4× 真峰、动态、频段能量与声场）；**源码态可在当前进程执行 SciPy 测量，冻结态自动委托已解析 `PYTHON`（含 Shadow Manager 注入路径）执行** | 标准响应 `{"ok": true, "schemaVersion": 1, "data": ...}`；`--result-json` 必须为不存在的新路径，经临时文件 + `os.link` 原子落盘且禁用 `NaN` |
-| `ShadowBuster.exe --cli draft <音频> --start S --end E [--cpu] [--quality 0|1|2] [--reference REF] [--result-json <新路径>]` | 运行桌面草稿处理链，返回指定区间（最多 30 秒）的 base64 float32 立体声缓冲及测量数据；需要现有重建与分轨模型 | 同上 JSON schema v1 + 原子写入契约 |
+| `ShadowBuster.exe --cli draft <音频> --start S --end E [--cpu] [--quality 0|1|2] [--reference REF] [--result-json <新路径>]` | 返回指定区间（最多 30 秒）的 base64 float32 立体声缓冲及测量数据。草稿使用原曲六轨，跳过 Lew 重建，兼容参数 `--quality` 不影响草稿 | 同上 JSON schema v1 + 原子写入契约 |
 | `ShadowBuster.exe --cli preset {list \| get N \| save N FILE\|- \| delete N}` | 读写删桌面工作台 1–9 号共享预设槽（SQLite） | 同上 JSON schema v1 |
 | `ShadowBuster.exe --cli cache {info \| clear \| capacity GIB}` | 查询缓存占用、清空阶段缓存或设置容量上限（`0..100` GiB，`0` 清空并关闭） | 同上 JSON schema v1；与桌面共享处理缓存，不影响 9 槽预设 |
 

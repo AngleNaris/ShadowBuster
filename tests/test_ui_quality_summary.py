@@ -152,7 +152,7 @@ def test_preview_version_switching():
     assert "async function refreshPreviewOutputs()" in APP
     assert "async function chooseSource(" in APP
     assert "api.listOutputs" in APP
-    assert "api.draftPrepare(state.selectedFile,0,transport.duration,collectParams(),draft.id)" in APP
+    assert "api.draftPrepare(state.selectedFile,start,transport.loop ? transport.range[1] : transport.duration,collectParams(),draft.id)" in APP
 
 
 def test_draft_failure_flashes_timeline_without_message():

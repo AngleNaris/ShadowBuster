@@ -91,7 +91,7 @@ def endpoints(backend, source, work, *, quality=1, device='cuda', reconstruct=Tr
     else:
         raw = original
     dry_stems = demucs(backend, original, work/'dry_stems', model='htdemucs_6s', device=device,
-                      cache_enabled=cache_enabled, progress=phase(.4, .3), cancel=cancel)
+                      cache_enabled=cache_enabled, progress=phase(.4, .3) if reconstruct else progress, cancel=cancel)
     wet_stems = demucs(backend, raw, work/'wet_stems', model='htdemucs_6s', device=device,
                       cache_enabled=cache_enabled, progress=phase(.7, .3), cancel=cancel) if reconstruct else dry_stems
     return original, raw, dry_stems, wet_stems

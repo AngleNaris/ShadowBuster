@@ -57,6 +57,9 @@ assert(delta(render({space:.6,space_width:0},false,wideData),
 const dsp=new DraftDSP(data);let l=new Float32Array(128),r=new Float32Array(128);dsp.render(l,r);assert(l.every(v=>v===0));
 console.log('Draft DSP: parameter effects, reference strength, bypass, original A/B, finite output and safety passed');
 const {DraftStream}=require('../ui/draft_audio.js');
+const requests=[];
+new DraftStream({...data,frames:54*44100,chunkFrames:44100,auditionStart:32.6},m=>requests.push(m.index));
+assert.deepEqual(requests,[32,33],'first requests follow the audition position');
 const messages=[];
 const stream=new DraftStream({...data,stream:true,chunkFrames:4096},m=>messages.push(m));
 function supply(){

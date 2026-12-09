@@ -176,5 +176,5 @@ def test_asset_versions_bumped_for_cache_busting():
     # + 夜间 KFL 2.0.0 精磨：预设卡标题防碰撞、隐藏按钮防泄漏、弹窗按钮主题统一与居中、
     #   队列悬停浮现（MIN-7）、无圆角推子帽（RAD-4）、统一 Escape/焦点流与持久化修复。
     assert 'style.css?v=102' in HTML
-    assert 'draft_audio.js?v=8' in HTML
-    assert 'app.js?v=101' in HTML
+    assert 'draft_audio.js?v=9' in HTML
+    assert 'app.js?v=102' in HTML
