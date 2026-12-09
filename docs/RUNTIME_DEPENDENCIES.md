@@ -1,3 +1,29 @@
+<!-- starcode:context-document
+{
+  "schemaVersion": 1,
+  "id": "runtime-dependencies",
+  "title": "ShadowBuster 运行时依赖清单与裁剪约定",
+  "applicability": {
+    "modules": ["runtime-dependencies", "runtime", "packaging"],
+    "paths": ["packaging/runtime_sync.ps1", "packaging/runtime_sync_macos.sh", "tools/fetch_plugins.py"]
+  },
+  "dependsOn": ["workspace"],
+  "sections": [
+    {
+      "id": "dependency-overview",
+      "title": "运行时依赖口径与推理链直接依赖",
+      "global": true
+    },
+    {
+      "id": "pinned-and-pruned",
+      "title": "显式 pin 清单、已移除依赖与体积裁剪约定",
+      "global": false
+    }
+  ]
+}
+-->
+
+<!-- starcode:section dependency-overview -->
 # ShadowBuster 运行时依赖清单
 
 v1.6.14 的 pedalboard 0.9.26 安装在内置 CPU 运行时中，打包态母带固定使用该解释器；GPU 环境版本继续为 1.6.11，仍用于 AI/分轨计算。旧 GPU 环境本身没有该包不影响母带，无需修改既有 CUDA 环境。
@@ -20,6 +46,7 @@ C+ 使用 ZL Limiter 0.0.1（AGPL-3.0）VST3 和现有的 pedalboard 0.9.26。Wi
 | Soren 母带 | `Soren_src/core_decrypted.py` | numpy、pyloudnorm、librosa、soundfile、scipy、statsmodels、numba、cryptography（Fernet）、joblib |
 | 外壳（exe，PyInstaller） | `main.py` | PySide6、numpy、soundfile |
 
+<!-- starcode:section pinned-and-pruned -->
 ## 显式 pin 清单（runtime_sync.ps1）
 
 torch==2.7.1、torchaudio==2.7.1、numpy==2.5.2、soundfile==0.14.0、scipy==1.18.0、librosa==1.0.0、numba==0.67.0、llvmlite==0.49.0、statsmodels==0.14.6、pyloudnorm==0.2.0、joblib==1.5.3、cryptography==50.0.0、setuptools==78.1.0、demucs==4.1.0、einops==0.8.2、julius==0.2.8、lameenc==1.8.4、tqdm==4.70.0、huggingface_hub==0.36.2、soxr==1.1.0、omegaconf==2.0.6

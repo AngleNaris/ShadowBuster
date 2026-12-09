@@ -15,6 +15,7 @@ import soundfile as sf
 from scipy import ndimage, signal
 
 from audio_validation import finite_range, validate_audio_pair
+from noise_profile import compensate_high_loss
 from bass_enhance import _ar_envelope
 
 FRAME_SECONDS = 0.100
@@ -434,7 +435,7 @@ def apply_vocal_defizz(vocals, sr, amount, report=None):
                        "max_broadband_att_db": round(max_att, 3),
                        "max_side_extra_att_db": round(max_side, 3),
                        "scope": "smooth harmonic-preserving >=5kHz fizz + incoherent Side attenuation"})
-    return out if applied else v
+    return compensate_high_loss(v, out, sr, amount) if applied else v
 
 
 # ── 人声空气 EQ（只加不削；与母带 8kHz 高架联动）───────────────────────
@@ -572,12 +573,12 @@ def apply_mid_prominence_control(in_mix, vocals, sr, user_gain_db=0.0,
     defizz_amount = finite_range(defizz_amount, "vocal-defizz-amount", 0.0, 1.0)
     air_value = 0.0 if air_db is None else finite_range(
         float(air_db), "vocal-air-db", 0.0, 6.0)
-    if defizz_amount > 0:
-        v = apply_vocal_defizz(v, sr, defizz_amount, report=defizz_report)
     if comp_amount > 0:
         v = apply_vocal_compression(v, sr, comp_amount, report=comp_report)
     if deess_amount > 0:
         v = apply_vocal_deesser(v, sr, deess_amount, report=deess_report)
+    if defizz_amount > 0:
+        v = apply_vocal_defizz(v, sr, defizz_amount, report=defizz_report)
     if air_value > 0:
         v = apply_vocal_air(v, sr, air_value, report=air_report)
     if comp_amount > 0 or deess_amount > 0 or defizz_amount > 0 or air_value > 0:

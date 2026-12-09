@@ -18,7 +18,7 @@
 ; 取消下方 [Languages] 注释。
 ; ══════════════════════════════════════════════════════════════════
 #define MyAppName "ShadowBuster"
-#define MyAppVersion "1.6.19"  ; 与 studio_backend.APP_VERSION 保持一致（tests/test_app_version.py 校验）
+#define MyAppVersion "1.6.20"  ; 与 studio_backend.APP_VERSION 保持一致（tests/test_app_version.py 校验）
 #define MyAppExeName "ShadowBuster.exe"
 
 [Setup]
@@ -50,7 +50,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; UI 外壳（PyInstaller onedir，整目录递归）—— 相对本 .iss 的路径
 Source: "..\dist\ShadowBuster\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; AI 推理运行时（CUDA torch / demucs / look2hear / 模型 / ffmpeg / 预置权重）
-Source: "stage\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "stage\runtime\*"; DestDir: "{app}\runtime"; Excludes: "__pycache__\*,*.pyc,*.pyo,*.nbc,*.nbi"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "third-party\mastering\*"; DestDir: "{app}\licenses\mastering"; Flags: ignoreversion
 
 [Icons]

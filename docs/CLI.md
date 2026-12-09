@@ -1,3 +1,34 @@
+<!-- starcode:context-document
+{
+  "schemaVersion": 1,
+  "id": "cli-reference",
+  "title": "ShadowBuster CLI 与 DSP 行为演进参考",
+  "applicability": {
+    "modules": ["cli-reference", "cli", "dsp-pipeline"],
+    "paths": ["processing_cli.py", "studio_backend.py", "apollo_scripts/*.py", "mastering/*.py"]
+  },
+  "dependsOn": ["dsp-pipeline", "mastering-engine"],
+  "sections": [
+    {
+      "id": "cli-entry-and-mastering",
+      "title": "CLI 入口、参考音频与母带验证",
+      "global": true
+    },
+    {
+      "id": "dsp-behaviors",
+      "title": "低频、声场、降噪、人声与六轨增强语义",
+      "global": false
+    },
+    {
+      "id": "cache-sidecar-and-format",
+      "title": "处理缓存、母带旁车、内部格式与无风格母带",
+      "global": false
+    }
+  ]
+}
+-->
+
+<!-- starcode:section cli-entry-and-mastering -->
 # CLI 与 Bass 自动清晰度
 
 ## 入口与发行版
@@ -9,10 +40,10 @@ v1.6.6 起发行版包含该入口。旧发行版 EXE 不具备该入口；源�
 运行需要完整配套 runtime 和模型，与 GUI 相同。Agent 可启动进程、等待退出并读取 JSON，不需要点击界面。无控制台 EXE 不保证终端可见输出，应使用 `--result-json`。
 
 ```powershell
-$arguments = '--cli -i "D:\Music\song.wav" -o "D:\Music\processed" --bass-auto-clarity --sub-db 4 --punch-db 2 --result-json "D:\Music\run-001.json"'
-$p = Start-Process -FilePath 'C:\Program Files\ShadowBuster\ShadowBuster.exe' -ArgumentList $arguments -Wait -PassThru
+$arguments = '--cli -i "<AUDIO_DIR>/song.wav" -o "<OUTPUT_DIR>/processed" --bass-auto-clarity --sub-db 4 --punch-db 2 --result-json "<OUTPUT_DIR>/run-001.json"'
+$p = Start-Process -FilePath '<INSTALL_DIR>/ShadowBuster.exe' -ArgumentList $arguments -Wait -PassThru
 $p.ExitCode
-Get-Content -Raw -Encoding UTF8 'D:\Music\run-001.json'
+Get-Content -Raw -Encoding UTF8 '<OUTPUT_DIR>/run-001.json'
 ```
 
 将 EXE 路径替换为实际安装路径。`--input` 可以重复提供；同名输出冲突会拒绝。默认不覆盖已有音频，确需覆盖时显式使用 `--overwrite`。结果 JSON 必须是新路径，避免覆盖旧报告。运行成功退出 0；处理/文件错误退出 1；参数解析错误退出 2（解析错误不生成 JSON）。JSON 包含 status、exit_code、outputs、error。
@@ -37,6 +68,7 @@ GUI 和本 CLI 自动传入原始输入供段落识别。直接使用 `python -m
 
 「响亮」档启用密度时，以对齐的鼓分轨识别强击打，在压缩后、限幅前于约 30 ms 起音窗口混回最多 15% 的压缩差值。保护频带为 42–125 Hz 和 1.8–6.2 kHz。GUI 和本 CLI 自动传入现有分轨，独立母带命令可用 `--drums-source <鼓分轨 WAV>` 指定。旁路鼓阶段、关闭密度或缺少对齐鼓分轨时使用普通 C+，旁车的 `drum_attack` 字段记录是否应用及原因。
 
+<!-- starcode:section dsp-behaviors -->
 ## Sub 低架标定（v1.6.10，规格 §6.2）
 
 `--sub-db` 的语义是**低频渐近增益请求**（10Hz 处实测精确等于请求值），由 65Hz 低架实现；65Hz 处约等于请求值的一半（dB 域中点），100Hz 仅 +0.92dB（6dB 请求）、200Hz 起透明——与鼓身 bell（90Hz）重叠有界，两个旋钮不作用在同一频段。转折带随请求展宽："30–60Hz 全部拿到标示增益"不成立（20Hz 在 12dB 请求下实测 +11.88）。0dB 精确逐样本恒等；静默/无活动段不被放大（活动门只冻结新增差值，功率域左右联动，反相低频不被误判为无活动）。50/65/80Hz 候选对比与实测数据见 `docs/analysis/sub_shelf_calibration_20260917.md`；选型是工程标定结果，听感验收（§6.7 四类素材）未做。
@@ -82,6 +114,7 @@ adaptive_all 对可用分轨（drums/other，以及存在的 vocals/bass）分�
 - 模型名进入 stem 产物目录与处理缓存身份：`htdemucs` 与 `htdemucs_6s` 的产物不混用，切换模型会使分离及后续阶段缓存重算。诊断进入 `<成品>.quality.json` 的 `stages.guitar` / `stages.synth`，`processing` 段在六轨运行时记录 `demucs_model` 与各组控制。
 - 已知限制（能力评估见 docs/analysis/six_stem_eval_20260913.md；未做听感验证，不构成音质宣称）：htdemucs_6s 的混合残差比四轨大约 8–10dB（分解更不完整）；分出的 guitar 可能包含被误标的合成器/弦乐内容——六轨分组不等于乐器隔离。权重（HF 量化约 +53MB）在构建期预置进 runtime hf_home，安装后离线可用。
 
+<!-- starcode:section cache-sidecar-and-format -->
 ## 处理缓存
 
 应用内提供片段级「预览」（选择 5–45 秒片段按当前面板参数快速渲染试听，正式批处理不做实时试听）。调整参数后需要重新处理或重新渲染预览，再用外部播放器打开成品比较。

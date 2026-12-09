@@ -20,7 +20,7 @@ runtime\Apollo\lew_upscale.py
 
 ## 构建前置条件
 
-以下操作必须在 Windows PowerShell 中、项目根目录 `C:\_MY_WORK\shadowbuster` 执行。
+以下操作必须在 Windows PowerShell 中、项目根目录 `<WORKSPACE>` 执行。
 
 需要准备：
 
@@ -45,11 +45,11 @@ iscc /?
 以下变量显式指定构建输入，避免脚本回退到旧开发机路径。路径根据实际机器修改：
 
 ```powershell
-$env:SB_SHELL_PYTHON = "C:\Tools\ShadowBuster\.venv\Scripts\python.exe"
-$env:SB_PYTHON = "C:\Tools\ShadowBuster\.venv\Scripts\python.exe"
-$env:SB_PORTABLE_PYTHON = "C:\Tools\python\cpython-3.12.13-windows-x86_64-none"
-$env:SB_APOLLO = "C:\_MY_WORK\Apollo"
-$env:SB_SOREN = "C:\_MY_WORK\Soren_src"
+$env:SB_SHELL_PYTHON = "<WORKSPACE>/.venv/Scripts/python.exe"
+$env:SB_PYTHON = "<WORKSPACE>/.venv/Scripts/python.exe"
+$env:SB_PORTABLE_PYTHON = "<TOOLS_ROOT>/python/cpython-3.12.13-windows-x86_64-none"
+$env:SB_APOLLO = "<EXTERNAL_ASSETS>/Apollo"
+$env:SB_SOREN = "<EXTERNAL_ASSETS>/Soren_src"
 ```
 
 `SB_SHELL_PYTHON` 和 `SB_PYTHON` 可以指向同一个环境，但该环境必须同时满足外壳构建和依赖安装要求。`SB_PORTABLE_PYTHON` 指向目录，不是 `python.exe` 文件本身。

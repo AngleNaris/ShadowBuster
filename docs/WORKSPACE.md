@@ -1,3 +1,34 @@
+<!-- starcode:context-document
+{
+  "schemaVersion": 1,
+  "id": "workspace",
+  "title": "工作区统一说明（权威源、资源、派生产物与外部保留）",
+  "applicability": {
+    "modules": ["workspace", "ssot", "dev-runtime"],
+    "paths": ["studio_backend.py", "tools/make_dev_runtime.py", "packaging/soren_core.py", "packaging/soren_original.py"]
+  },
+  "dependsOn": [],
+  "sections": [
+    {
+      "id": "ssot-and-increments",
+      "title": "工作区原则、DSP/母带增量与权威源码边界",
+      "global": true
+    },
+    {
+      "id": "resources-and-derived",
+      "title": "外部只读资源、派生产物与 Soren 路由",
+      "global": false
+    },
+    {
+      "id": "testing-and-git-discipline",
+      "title": "测试验证、Git 纪律与六轨播放器记录",
+      "global": false
+    }
+  ]
+}
+-->
+
+<!-- starcode:section ssot-and-increments -->
 # 工作区统一说明（权威源 / 资源 / 派生产物 / 外部保留）
 
 ## 2026-11-05 DSP v7 增量
@@ -27,6 +58,7 @@
 | 构建 | `ShadowBuster.spec`、`packaging/runtime_sync.ps1`、`packaging/build_*.ps1` | 打包与 stage 同步（含 Assert-SameFile 自检） |
 | dev runtime | `tools/make_dev_runtime.py` | 生成开发态 canonical 运行时（见下） |
 
+<!-- starcode:section resources-and-derived -->
 ## 资源（只读引用，绝不修改外部）
 
 - Soren 模型/配置：外部仓库 `D:/_3.AI/audio_upscale/Soren_src` 的
@@ -64,6 +96,7 @@
   禁止经 `dev_runtime` 资源目录写外部。
 - 缓存身份（pipeline_cache）已纳入 dev runtime manifest：资源源切换/重建后旧缓存自动失效。
 
+<!-- starcode:section testing-and-git-discipline -->
 ## 测试与验证
 
 - 唯一入口：`pytest.ini` 限定 `testpaths = tests`；命令 `python -m pytest tests -q`

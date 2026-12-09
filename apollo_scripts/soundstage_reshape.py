@@ -21,7 +21,7 @@ from scipy import signal, ndimage
 from audio_validation import validate_audio, validate_audio_pair, finite_range
 from stage_metadata import write_report
 from ambience_width import accompaniment_delta, protect_side_cancellation, TARGET_STEMS, WINDOW
-from noise_profile import (NOISE_MODES, adaptive_denoise, constrain_noise_delta,
+from noise_profile import (NOISE_MODES, adaptive_denoise, compensate_high_loss, constrain_noise_delta,
                            validate_noise_options)
 
 SR = 44_100
@@ -629,6 +629,7 @@ def main():
             cleaned = adaptive_denoise(base_stem, sr, args.other_denoise_amount,
                                        args.noise_low_hz, args.noise_high_hz,
                                        cap, report=stats)
+            cleaned = compensate_high_loss(base_stem, cleaned, sr, args.other_denoise_amount)
             denoise_delta += cleaned - base_stem
             denoise_inputs[name] = base_stem
             working_stems[name] = cleaned
@@ -689,6 +690,7 @@ def main():
         if legacy_other_denoise and name == "other":
             cleaned = _spectral_denoise(processed, sr, args.other_denoise_fc,
                                        args.other_denoise_amount)
+            cleaned = compensate_high_loss(processed, cleaned, sr, args.other_denoise_amount)
             denoise_delta += cleaned - processed
             if stem_width_deltas is not None:
                 working_stems[name] = working + (cleaned - processed)

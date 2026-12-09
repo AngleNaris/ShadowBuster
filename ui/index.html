@@ -17,7 +17,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=101">
+<link rel="stylesheet" href="style.css?v=102">
 </head>
 <body>
 
@@ -43,8 +43,7 @@
     </nav>
   </header>
 
-  <!-- ═══ 可滚动内容区：高度不足时出现滚动条，底部 BUSTER 按钮始终固定 ═══ -->
-  <main class="content" id="content">
+  <!-- ═══ 常驻试听播放器（位于可滚动内容区上方，避免窄高窗口粘性遮挡）═══ -->
   <section class="player hdw" id="player" data-cache="empty" aria-label="试听播放器">
     <div class="player-toolbar">
       <div class="player-main-controls">
@@ -110,13 +109,16 @@
         <label>起点 <input id="player-a" required aria-label="循环起点，分:秒" spellcheck="false"></label>
         <label>终点 <input id="player-b" required aria-label="循环终点，分:秒" spellcheck="false"></label>
         <p id="player-loop-error" role="alert"></p>
-        <div><button class="btn btn-ghost" id="player-loop-cancel" type="button">取消</button><button class="btn" type="submit">应用循环</button></div>
+        <div><button class="btn btn-ghost" id="player-loop-cancel" type="button">取消</button><button class="btn btn-primary" type="submit">应用循环</button></div>
       </form>
     </dialog>
     <span id="player-mode" class="sr-only">原声</span>
     <div id="draft-status" role="status" hidden></div>
     <audio id="player-audio" preload="metadata" hidden></audio>
   </section>
+
+  <!-- ═══ 可滚动内容区：高度不足时出现滚动条，底部 BUSTER 按钮始终固定 ═══ -->
+  <main class="content" id="content">
 
   <!-- ═══ 处理视图（TAB 默认页）═══ -->
   <div id="pane-process">
@@ -128,7 +130,7 @@
     </div>
     <div class="file-card" id="preset-card" title="预设槽位：左键空槽 = 保存当前面板参数；左键已存槽 = 一键应用；右键已存槽 = 待确认（槽位显示 ✕）：再右键移除该预设、左键用当前参数覆盖；4 秒未确认自动取消">
       <span class="file-label">预设</span>
-      <div class="preset-pads" id="preset-pads" role="group" aria-label="参数预设槽位">
+      <div class="preset-pads" id="preset-pads" role="group" aria-label="参数预设槽位" data-kfl-action-exempt="Hardware 9-slot preset bank (locked by docs/modules/ui-workbench.md and tests/test_ui_presets.py)">
         <button type="button" class="preset-pad" data-slot="1"><span class="pad-num">1</span></button>
         <button type="button" class="preset-pad" data-slot="2"><span class="pad-num">2</span></button>
         <button type="button" class="preset-pad" data-slot="3"><span class="pad-num">3</span></button>
@@ -523,7 +525,7 @@
       <div class="err-body" id="err-body"></div>
       <div class="err-foot">
         <div class="err-actions">
-          <button class="btn" id="err-copy" aria-live="polite">复制错误信息</button>
+          <button class="btn btn-ghost" id="err-copy" aria-live="polite">复制错误信息</button>
           <button class="btn btn-primary err-ok" id="err-ok">知道了</button>
         </div>
       </div>
@@ -637,6 +639,6 @@
 </div>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="draft_audio.js?v=8"></script>
-<script src="app.js?v=100"></script>
+<script src="app.js?v=101"></script>
 </body>
 </html>

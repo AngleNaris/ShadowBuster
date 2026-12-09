@@ -121,7 +121,7 @@
       actualUnits[key] = String(value);
       // 数值与单位标记保存在同一个快照中；写入失败不留下半迁移状态。
       key = "actual_units";
-      value = JSON.stringify({ version: 1, values: actualUnits });
+      value = JSON.stringify({ version: 2, values: actualUnits });
     }
     try { localStorage.setItem(STORAGE_PREFIX + key, String(value)); } catch (e) {}
   }
@@ -480,7 +480,7 @@
                   : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -step : 0;
       if (delta) {
         e.preventDefault();
-        value = Math.max(min, Math.min(max, value + delta));
+        value = snapToStep(value + delta, min, max, step);
         render();
       }
     });
@@ -984,7 +984,7 @@
         e.preventDefault();
         if (!open) openPanel(); else { const f = panel.querySelector(".dd-opt"); if (f) f.focus(); }
       } else if (e.key === "Escape") {
-        close(); trigger.focus();
+        if (open) { e.preventDefault(); e.stopPropagation(); close(); trigger.focus(); }
       }
     });
     panel.addEventListener("keydown", (e) => {
@@ -997,7 +997,7 @@
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault(); if (document.activeElement) document.activeElement.click();
       } else if (e.key === "Escape") {
-        close(); trigger.focus();
+        e.preventDefault(); e.stopPropagation(); close(); trigger.focus();
       }
     });
 
@@ -1541,7 +1541,11 @@
     }
     if (card === $("output-card")) {
       const dir = paths.find((p) => !/\.[^.\\/]+$/.test(p.split(/[\\/]/).pop()));
-      if (dir) { state.output = dir; $("output-path").value = dir; saveValue("output", dir); clearNeed($("output-path")); }
+      if (dir) {
+        state.output = dir; $("output-path").value = dir; saveValue("output", dir); clearNeed($("output-path"));
+        refreshPreviewOutputs();
+        refreshReportVersions();
+      }
       return;
     }
     addPaths(paths.filter(isAudio));
@@ -1642,8 +1646,10 @@
   /* ─── 错误弹窗：任何错误以风格一致的窗口呈现；成功不显示任何日志 ─── */
   let errorCopyText = "";
   let errorCopyGeneration = 0;
+  let errorModalTrigger = null;
   function showErrorModal(summary, detail, path) {
     errorCopyGeneration += 1;
+    if (typeof document !== "undefined") errorModalTrigger = document.activeElement;
     errorCopyText = [summary, path ? `产物目录：${path}` : "", detail].filter(Boolean).join("\n\n");
     $("err-copy").textContent = "复制错误信息";
     $("err-copy").disabled = false;
@@ -1654,13 +1660,21 @@
     if (path) html += `<div>产物目录：${escapeHtml(path)}</div>`;
     if (detail) html += `<div class="err-code">${escapeHtml(detail)}</div>`;
     body.innerHTML = html;
-    // 下一帧加 open 触发过渡动画
-    requestAnimationFrame(() => modal.classList.add("open"));
+    // 下一帧加 open 触发过渡动画，并将焦点移入弹窗
+    requestAnimationFrame(() => {
+      modal.classList.add("open");
+      if ($("err-ok") && typeof $("err-ok").focus === "function") $("err-ok").focus({ preventScroll: true });
+    });
   }
   function hideErrorModal() {
     const modal = $("err-modal");
+    if (modal.hidden) return;
     modal.classList.remove("open");
     setTimeout(() => { modal.hidden = true; }, 160);
+    if (errorModalTrigger && errorModalTrigger.isConnected && typeof errorModalTrigger.focus === "function") {
+      errorModalTrigger.focus({ preventScroll: true });
+    }
+    errorModalTrigger = null;
   }
   $("err-copy").addEventListener("click", async () => {
     const button = $("err-copy");
@@ -1788,6 +1802,7 @@
         "<h3>质量档</h3><p><b>先用标准</b>。快速处理更快；<b>精细</b>会改用更细的六轨分层（吉他和合成器/键盘分开处理），时长接近；如果设备里没有六轨组件，会自动用回四轨。</p>" +
         "<h3>重建引导</h3><p>调高会加入更多修复后的细节。声音变尖或不自然时，<b>往回调一点</b>。</p>" +
         "<h3>人声</h3><p><b>听不清歌词就调高</b>，歌声太突出就调低。保持 0，会尽量保留原曲中歌声与伴奏的关系。</p>" +
+        "<h3>吉他</h3><p>让吉他更清楚、更亮、少一点浑浊（自动使用<b>六轨分层</b>）。<b>0% 完全不处理</b>；往右增强，太亮或发刺就回调。</p>" +
         "<h3>操作</h3><p>上下拖动旋钮，或用滚轮调节。<b>双击恢复默认值</b>。</p>",
     },
     bass: {
@@ -1798,7 +1813,6 @@
         "<h3>瞬态</h3><p>让每一下鼓点更清楚。敲击声太硬、太刺耳时，调低。</p>" +
         "<h3>谐波饱和</h3><p>让低音更饱满、更容易听见。<b>太多可能变粗糙</b>，先保持默认。</p>" +
         "<h3>自动清晰</h3><p><b>默认开启</b>：检测到低音发闷时，在增强前自动做小幅收敛（幅度由低频旋钮整体授权，上限 1.5dB）。<b>四个低频旋钮全部归零时，所有自动整理一并关闭</b>，低频保持原样。</p>" +
-        "<h3>吉他</h3><p>让吉他更清楚、更亮、少一点浑浊（自动使用<b>六轨分层</b>）。<b>0% 完全不处理</b>；往右增强，太亮或发刺就回调。</p>" +
         "<h3>操作</h3><p><b>一次只调一项</b>，处理完成后用播放器比较，再调下一项。双击旋钮恢复默认值。</p>",
     },
     space: {
@@ -1865,9 +1879,6 @@
     });
   });
   $("help-close").addEventListener("click", closeHelp);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && helpOpen) closeHelp();
-  });
   // 标题栏拖动
   const dragBar = $("help-drag");
   dragBar.addEventListener("pointerdown", (e) => {
@@ -1900,7 +1911,7 @@
     }
   }
   function openSettings(trigger) {
-    settingsTrigger = trigger || null;
+    settingsTrigger = trigger || document.activeElement || null;
     fillVersion();
     // 缓存行每次打开都向后端要最新状态（容量 + 已用量），不用本地缓存值
     cacheMessage = "";
@@ -1917,7 +1928,7 @@
       api.checkGpuEnv();
       api.probeDevice();
     }
-    if (settingsTrigger) settingsTrigger.focus({ preventScroll: true });
+    requestAnimationFrame(() => { $("settings-close")?.focus({ preventScroll: true }); });
   }
   function closeSettings() {
     if (!settingsModal.classList.contains("open")) return;
@@ -2230,9 +2241,6 @@
   const modeBtns = document.querySelectorAll("#settings-modal .seg-btn[data-mode]");
   const syncModeBtns = () => modeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === theme.mode)));
   modeBtns.forEach((b) => b.addEventListener("click", () => { theme.setMode(b.dataset.mode); syncModeBtns(); }));
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && settingsModal.classList.contains("open")) closeSettings();
-  });
 
   /* ─── 处理特效：向上粒子 + 底部主题色渐变动态（无波形条）─── */
   const fx = (() => {
@@ -2387,6 +2395,11 @@ $("tab-meter").addEventListener("click", () => openOverlay("meter"));
 $("tab-report").addEventListener("click", () => openOverlay("report"));
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  const errModal = $("err-modal");
+  if (errModal && !errModal.hidden) { e.preventDefault(); hideErrorModal(); return; }
+  if (settingsModal.classList.contains("open")) { e.preventDefault(); closeSettings(); return; }
+  if (helpOpen) { e.preventDefault(); closeHelp(); return; }
+  if ($("player-loop-editor")?.open || fileMenu.matches(":popover-open") || versionMenu.matches(":popover-open")) return;
   if (!$("pane-report").hidden || !$("pane-meter").hidden) openOverlay("process");
 });
 
@@ -2994,12 +3007,18 @@ function nativeTick(){
   requestAnimationFrame(nativeTick);
 }
 requestAnimationFrame(nativeTick);
+function isSpaceHijackBlocked(target) {
+  if (!target) return false;
+  if (target.matches?.('[data-scope]:focus-visible, input, textarea, [contenteditable="true"]')) return true;
+  if ($('player-loop-editor')?.open || settingsModal.classList.contains('open') || !$('err-modal').hidden) return true;
+  return false;
+}
 document.addEventListener('keydown',e=>{
-  if(e.code!=='Space' || e.target.matches?.('[data-scope]:focus-visible'))return;
+  if(e.code!=='Space' || isSpaceHijackBlocked(e.target))return;
   e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)togglePlayer();
 },true);
 document.addEventListener('keyup',e=>{
-  if(e.code!=='Space' || e.target.matches?.('[data-scope]:focus-visible'))return;
+  if(e.code!=='Space' || isSpaceHijackBlocked(e.target))return;
   e.preventDefault();e.stopImmediatePropagation();
 },true);
 let lastDraftParams='';
@@ -4446,7 +4465,7 @@ function renderDynamics() {
 /* ── 立体声场：3 频段钻石图（底角=听者，两侧角=本域角度上限，顶角=中置） ── */
 const RP_FANS = [
   { key: "low", label: "低频", range: "20–250 Hz" },
-  { key: "mid", label: "中频", range: "250 Hz–4 kHz" },
+  { key: "mid", label: "中频", range: "250–4k Hz" },
   { key: "high", label: "高频", range: "4–20 kHz" },
 ];
 const rpFanDelta = (wi, wo) =>

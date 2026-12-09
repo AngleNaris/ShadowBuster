@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 2,
+  "layoutVersion": 3,
+  "epoch": "01M98FVEFA2BH65R239VM5ADA3",
+  "activationState": "v3_active",
+  "minReaderVersion": "0.6.11",
+  "minWriterVersion": "0.6.11",
+  "activatedAt": "2026-12-07T14:52:14.980Z",
+  "legacyBaseline": null,
+  "managedAdapters": {
+    "codex": "3"
+  },
+  "lastOperationId": "01M98FVEFAE89N9R9XZEYTZFT2",
+  "workflowPolicyDefaults": {
+    "planning": 2
+  }
+}

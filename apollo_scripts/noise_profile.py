@@ -252,3 +252,75 @@ def adaptive_denoise(x, sr, amount=0.0, low_hz=8000.0, high_hz=20000.0,
         raise RuntimeError("adaptive denoise produced non-finite samples")
     stats.update(applied=True, status="applied", band_energy_change_db=budget["band_energy_change_db"])
     return finish((out[:, 0] if arr.ndim == 1 else out).astype(arr.dtype), "high_confidence_noise")
+
+
+def compensate_high_loss(reference, cleaned, sr, amount):
+    """Restore measured loss on music-dominant frames of a denoised stem."""
+    if amount == 0 or reference is cleaned or len(cleaned) < FFT_SIZE:
+        return cleaned
+    # Shared L/R gains preserve the cleaned stereo image. Context covers STFT
+    # overlap, gain smoothing and the local floor at both sides of each join.
+    delta = np.zeros_like(cleaned)
+    block = int(BLOCK_SECONDS * sr) // HOP * HOP
+    context = int(CONTEXT_SECONDS * sr) // HOP * HOP
+    f = np.fft.rfftfreq(FFT_SIZE, 1 / sr)
+    mid = (f >= 200) & (f < 3500)
+    opts = dict(fs=sr, nperseg=FFT_SIZE, noverlap=FFT_SIZE - HOP)
+    for start in range(0, len(cleaned), block):
+        end = min(len(cleaned), start + block)
+        left, right = max(0, start - context), min(len(cleaned), end + context)
+        before = reference[left:right]
+        after = cleaned[left:right]
+        if np.array_equal(before, after):
+            continue
+        z = signal.stft(after.T, **opts)[2]
+        p = np.mean(abs(signal.stft(before.T, **opts)[2]) ** 2, axis=0)
+        q = np.mean(abs(z) ** 2, axis=0)
+        # A resolved midrange component and energy above its local floor
+        # exclude silent passages, broadband hiss and stationary electrical lines.
+        mid_level = p[mid].mean(axis=0)
+        window = max(3, round(sr / HOP * 1.2) | 1)
+
+        def excess(level):
+            floor = ndimage.percentile_filter(level, 15, size=window, mode="reflect")
+            return np.clip((level / np.maximum(floor, 1e-12) - 3) / 4, 0, 1)
+
+        tonal = p[mid].max(axis=0) / np.maximum(mid_level, 1e-12)
+        activity = excess(mid_level) * np.clip((tonal - 8) / 8, 0, 1)
+        if not np.any(activity):
+            continue
+        gain = np.zeros_like(p)
+        for lo, hi in ((6000, 8000), (8000, 12000), (12000, 16000)):
+            band = (f >= lo) & (f < hi)
+            if not np.any(band):
+                continue
+            dry, wet = p[band].mean(axis=0), q[band].mean(axis=0)
+            loss = 10 * np.log10(np.maximum(dry, 1e-24) / np.maximum(wet, 1e-24))
+            db = np.clip(loss, 0, 3 * amount) * activity * excess(dry)
+            # Smooth inside the eligible region without releasing gain into noise.
+            # Exclude persistent spectral lines even inside a voiced frame.
+            # A temporal baseline per bin separates them from modulated overtones.
+            floor = np.percentile(p[band], 25, axis=1, keepdims=True)
+            dominance = np.clip((p[band] / np.maximum(floor, 1e-16) - 4) / 8, 0, 1)
+            bin_loss = 10 * np.log10(np.maximum(p[band], 1e-24) / np.maximum(q[band], 1e-24))
+            eligible = dominance * np.minimum(db, np.maximum(bin_loss, 0))
+            gain[band] = np.minimum(eligible, ndimage.gaussian_filter1d(eligible, 1.5))
+        if not gain.any():
+            continue
+        smooth = ndimage.gaussian_filter1d(gain, 3, axis=0)
+        boost = np.expm1(np.minimum(gain, smooth) * (np.log(10) / 20))
+        corr = signal.istft(z * boost, **opts)[1].T
+        delta[start:end] = corr[start - left:end - left]
+    if not delta.any():
+        return cleaned
+    # Scale only the correction, keeping the dry/denoised base intact.
+    peak = max(1.0, float(np.max(np.abs(cleaned))))
+    scale = 1.0
+    for start in range(0, len(cleaned), block):
+        correction = delta[start:start + block]
+        moving = correction != 0
+        if np.any(moving):
+            step = correction[moving]
+            room = peak - np.sign(step) * cleaned[start:start + block][moving]
+            scale = min(scale, np.min(room / np.abs(step)))
+    return cleaned + scale * delta

@@ -3,7 +3,8 @@
    颜色角色: accent #4f378b / supporting #3d6fb4 / base #141218
    ═══════════════════════════════════════════════════════════════ */
 #btn-gpu-download[hidden], #btn-gpu-cancel[hidden],
-#btn-gpu-restart[hidden], #gpu-progress[hidden] { display: none !important; }
+#btn-gpu-restart[hidden], #gpu-progress[hidden],
+.btn[hidden] { display: none !important; }
 
 :root {
   --c-bg:        #141218;
@@ -54,7 +55,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   user-select: none;
-  overflow: hidden;
+  overflow-x: hidden;
 }
 
 /* ═══ 全局滚动条：细窄、轨道有色、滑条与轨道一律直角、无上下箭头 ═══
@@ -233,7 +234,13 @@ body {
   width: 22px; height: 22px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: none; border: none; color: var(--c-text-faint); cursor: pointer;
-  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+  opacity: 0; pointer-events: none;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.file-item:hover .fi-x,
+.file-item:focus-within .fi-x { opacity: 1; pointer-events: auto; }
+@media (pointer: coarse) {
+  .file-item .fi-x { opacity: 1; pointer-events: auto; }
 }
 .file-item .fi-x svg { width: 12px; height: 12px; }
 .file-item .fi-x::after { content: ""; position: absolute; inset: -9px; }
@@ -281,7 +288,7 @@ body {
   min-width: 0;
 }
 .preset-pad {
-  height: 36px;
+  height: 32px;
   display: flex; align-items: center; justify-content: center;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(0, 0, 0, 0.14)), var(--c-key);
   color: var(--c-text-faint);
@@ -310,14 +317,14 @@ body {
   box-shadow: 0 0 11px rgba(var(--c-accent-rgb), 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .file-card {
-  position: relative; min-width: 0; min-height: 54px; padding: 8px;
+  position: relative; min-width: 0; min-height: 64px; padding: 24px 8px 8px;
   display: flex; flex-direction: column; justify-content: flex-end; gap: 4px;
   background: var(--c-bg); border: var(--border); cursor: pointer;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 /* 卡片只在悬停时点亮：:focus-within 会让键盘 Tab / 点进路径框时整卡描边，
    与「键盘操作不留外框」冲突（卡片自带 tabindex，点进来就是一层框）。 */
-.file-card:hover { border-color: var(--c-accent-hi); box-shadow: 0 0 0 1px rgba(var(--c-accent-rgb),0.18); }
+.file-card:hover { border-color: var(--c-accent-hi); }
 .file-card:focus-visible { outline: 2px solid var(--c-accent-hi); outline-offset: 1px; }
 .file-label { position: absolute; left: 8px; top: 7px; font-size: 11px; color: var(--c-text-dim); pointer-events: none; }
 .path-input {
@@ -548,7 +555,7 @@ html[data-mode="light"] { --hardware-face: radial-gradient(circle at 50% 32%, #f
   transform: translateX(-50%);
   background: var(--n-knob1);
   border: 1px solid var(--n-knob-b);
-  border-radius: 2px;
+  border-radius: 0;
   box-shadow:
     0 2px 4px rgba(0,0,0,0.58),
     inset 0 1px 0 rgba(255,255,255,0.1),
@@ -754,7 +761,7 @@ html[data-mode="light"] { --hardware-face: radial-gradient(circle at 50% 32%, #f
 /* ═══ 阶段流水线 ═══ */
 .pipeline {
   display: flex; flex-direction: column; gap: var(--s-3);
-  padding: var(--s-3) var(--s-4);
+  padding: var(--s-3) var(--s-5);
   animation: rise-in var(--dur-slow) var(--ease) 280ms backwards;
 }
 .stages {
@@ -1220,13 +1227,13 @@ html[data-mode="light"] .stage-dot {
 .set-btn--danger { color: #ff5d5f; border-color: rgba(255, 93, 95, 0.55); }
 .set-btn--danger:hover { border-color: #ff5d5f; }
 html[data-mode="light"] .set-btn--danger { color: #d43a3c; border-color: rgba(212, 58, 60, 0.55); }
-.gpu-progress { height: 5px; border-radius: 3px; background: var(--c-key); overflow: hidden; }
+.gpu-progress { height: 5px; border-radius: 0; background: var(--c-key); overflow: hidden; }
 .gpu-progress-fill {
   display: block; height: 100%; width: 0%;
-  background: var(--c-ok); border-radius: 3px;
+  background: var(--c-ok); border-radius: 0;
   transition: width .18s linear;
 }
-.settings-body { padding: var(--s-2) var(--s-4); max-height: calc(100vh - 210px); overflow-y: auto; }
+.settings-body { padding: var(--s-2) var(--s-4); max-height: calc(100vh - 140px); overflow-y: auto; }
 .swatches { display: flex; gap: var(--s-3); padding-top: var(--s-2); }
 .swatch {
   width: 26px; height: 26px; padding: 0;
@@ -1638,16 +1645,16 @@ html[data-mode="light"] .rack-bypass--hardware[aria-checked="true"] .bp-dot {
 /* ═══ 立体声场：3 频段钻石图 ═══ */
 .rp-fans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); flex: 1 1 auto; min-height: 0; }
 .rp-fan { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2); border: var(--border); background: var(--c-bg); box-shadow: var(--inset-deep); }
-.rp-fan-hd { display: flex; align-items: baseline; gap: 3px; white-space: nowrap; overflow: hidden; }
-.rp-fan-hd b { font-size: 11px; font-weight: 600; color: var(--c-text-dim); }
-.rp-fan-hd i { font-style: normal; font-size: 8.5px; color: var(--c-text-faint); }
+.rp-fan-hd { display: flex; align-items: baseline; gap: 3px; line-height: 1.35; white-space: nowrap; }
+.rp-fan-hd b { font-size: 11px; font-weight: 600; color: var(--c-text-dim); flex-shrink: 0; }
+.rp-fan-hd i { font-style: normal; font-size: 8.5px; color: var(--c-text-faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rp-fan canvas { width: 100%; flex: 1 1 0; height: auto; min-height: 112px; display: block; }
 /* 声场实际变化数值：从画布底行挪到卡片底部，钻石因此多回 16px 高度 */
 .rp-fan-ft { text-align: center; font-size: 10.5px; font-weight: 700; line-height: 1;
   font-variant-numeric: tabular-nums; color: var(--rp-cut); }
 .rp-fan.up .rp-fan-ft { color: var(--rp-boost); }
 .rp-fan.flat .rp-fan-ft { color: var(--c-text-dim); font-weight: 600; }
-.rp-fan-num { margin-left: auto; display: inline-flex; gap: 2px; font-size: 9.5px;
+.rp-fan-num { margin-left: auto; flex-shrink: 0; display: inline-flex; gap: 2px; font-size: 9.5px;
   font-variant-numeric: tabular-nums; }
 .rp-fan-num .before { color: var(--c-text-dim); }
 .rp-fan-num .arrow { color: var(--c-text-faint); }
@@ -1774,12 +1781,12 @@ html[data-mode="light"] .rack-bypass--hardware[aria-checked="true"] .bp-dot {
 }
 .mt-scope-hd {
   display: flex; align-items: baseline; gap: 4px;
-  white-space: nowrap; overflow: hidden; line-height: 1.1;
+  white-space: nowrap; line-height: 1.35;
 }
-.mt-scope-hd b { font-size: 11px; font-weight: 600; color: var(--c-text-dim); }
-.mt-scope-hd i { font-style: normal; font-size: 8.5px; color: var(--c-text-faint); }
+.mt-scope-hd b { font-size: 11px; font-weight: 600; color: var(--c-text-dim); flex-shrink: 0; }
+.mt-scope-hd i { font-style: normal; font-size: 8.5px; color: var(--c-text-faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mt-scope-w {
-  margin-left: auto;
+  margin-left: auto; flex-shrink: 0;
   font-size: 9.5px; font-weight: 700; color: var(--c-text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -1839,7 +1846,7 @@ html[data-mode="light"] .rack-bypass--hardware[aria-checked="true"] .bp-dot {
 #pane-process[hidden] { display: none !important; }
 
 /* DAW transport: quiet metal panel, independent loop and seek surfaces. */
-.player { position: sticky; top: 0; z-index: 20; flex: 0 0 auto; padding: var(--s-4); --player-control: 44px; --player-label: 12px; --cache-progress: 0%; container-type: inline-size; background: linear-gradient(to bottom, var(--c-panel-2), var(--c-panel)); }
+.player { position: relative; z-index: 20; flex: 0 0 auto; padding: var(--s-4); --player-control: 44px; --player-label: 12px; --cache-progress: 0%; container-type: inline-size; background: linear-gradient(to bottom, var(--c-panel-2), var(--c-panel)); }
 .player-toolbar { display: grid; grid-template-columns: max-content minmax(0,1fr) max-content; align-items: center; gap: var(--s-4); min-width: 0; }
 .player-main-controls, .player-source-controls, .player-monitor-controls { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .player-source-controls { justify-self: stretch; }
@@ -1919,7 +1926,8 @@ html[data-mode="light"] .rack-bypass--hardware[aria-checked="true"] .bp-dot {
 .player-timeline .player-loop-lane { background: color-mix(in srgb, var(--c-bg) 38%, transparent); box-shadow: inset 0 -1px var(--c-text-faint); }
 .player-loop-lane::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--c-text-faint); pointer-events: none; z-index: 3; }
 #draft-seek { touch-action: none; }
-.player-source, .player-key, .player-version-menu button, .rack-bypass, .seg-btn { transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease); }
+.player-source, .player-key, .player-version-menu button, .rack-bypass { transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease); }
+.seg-btn { transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease), opacity var(--dur) var(--ease); }
 @media (prefers-reduced-motion: reduce) { .player-source, .player-key, .player-version-menu button, .rack-bypass, .seg-btn { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .player-track::after { transition: none; } .player[data-cache-sweep="true"] .player-timeline::after { display: none; } }
 .player-tick { position: absolute; top: 0; height: 5px; border-left: 1px solid var(--c-text-faint); }
@@ -1939,7 +1947,7 @@ html[data-mode="light"] .rack-bypass--hardware[aria-checked="true"] .bp-dot {
 #draft-seek::-webkit-slider-runnable-track { height: var(--player-control); background: transparent; }
 #draft-seek::-webkit-slider-thumb { appearance: none; width: 0; height: var(--player-control); background: transparent; border: 0; }
 #draft-seek:disabled { cursor: default; }
-.player-loop-editor { color: var(--c-text); background: var(--c-panel); border: var(--border); padding: var(--s-6); max-width: calc(100% - 2 * var(--s-4)); max-height: calc(100% - 2 * var(--s-4)); overflow: auto; box-shadow: 0 12px 40px #0008; }
+.player-loop-editor { margin: auto; color: var(--c-text); background: var(--c-panel); border: var(--border); padding: var(--s-6); max-width: calc(100% - 2 * var(--s-4)); max-height: calc(100% - 2 * var(--s-4)); overflow: auto; box-shadow: 0 12px 40px #0008; }
 .player-loop-editor::backdrop { background: #0006; }
 .player-loop-editor h3 { margin: 0 0 18px; font-size: 16px; }
 .player-loop-editor label { display: flex; align-items: center; gap: 16px; margin: 10px 0; font-size: 12px; }
@@ -2037,6 +2045,34 @@ html[data-mode="light"] .player { --c-err: #b42332; }
    放文件末尾——与上面各条 .class:focus-visible 同权重（0,2,0），靠源序取胜；
    选中/激活态另有底色与内描边（aria-pressed、is-selected）表达，不需要焦点环。 */
 :root :focus-visible { outline: none; }
+
+/* 克制的键盘焦点态（KFL INT-2/INT-3）：零 outline、零外环 box-shadow、零边框增厚，
+   仅通过既有边框色、文字色或键面底色变化提供可辨识焦点反馈。 */
+.btn-ghost:focus-visible, .mt-reset:focus-visible,
+.player-key:focus-visible, .player-source:focus-visible, .player-file-picker:focus-visible,
+.preset-pad:focus-visible, .file-card:focus-visible, .dd-trigger:focus-visible,
+.knob:focus-visible, .fader:focus-visible, .width-meter:focus-visible,
+.ref-clear:focus-visible, .flip-toggle:focus-visible, .quality-select:focus-visible,
+.player-loop-editor input:focus-visible {
+  border-color: var(--c-accent-hi);
+  color: var(--c-text);
+}
+.icon-btn:focus-visible { background: var(--c-panel-2); color: var(--c-text); }
+.swatch:focus-visible { border-color: var(--c-text); }
+.btn-primary:focus-visible { background: var(--c-accent-hi); }
+.tab-btn:focus-visible, .brand:focus-visible { color: var(--c-text); }
+.brand:focus-visible .brand-name { color: var(--c-accent-hi); }
+.seg-btn:focus-visible:not([aria-pressed="true"]),
+.rp-spec-tab:focus-visible:not([aria-pressed="true"]),
+.dd-opt:focus-visible,
+.player-version-menu button:focus-visible {
+  background: var(--c-panel-2);
+  color: var(--c-text);
+}
+.rack-bypass:focus-visible .bp-track { border-color: var(--c-accent-hi); }
+.player-file-menu .fi-name:focus-visible { color: var(--c-text); }
+.player-file-menu .fi-x:focus-visible { color: var(--c-err); background: var(--c-panel-2); }
+.player-loop-lane:focus-visible { background: color-mix(in srgb, var(--c-accent) 14%, transparent); }
 
 /* 播放器按钮激活态：去掉那一圈硬描边（亮/白环），只保留底色 + 外辉光来表达
    “已激活”。放最后并以更高特异性压过上面各条 border-color / inset 描边与

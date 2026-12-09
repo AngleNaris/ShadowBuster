@@ -1,3 +1,34 @@
+<!-- starcode:context-document
+{
+  "schemaVersion": 1,
+  "id": "build-macos",
+  "title": "ShadowBuster macOS 构建与运行指南（Apple Silicon）",
+  "applicability": {
+    "modules": ["build-macos", "packaging"],
+    "paths": ["ShadowBuster_macos.spec", "packaging/build_macos.sh", "packaging/runtime_sync_macos.sh", "packaging/make_icns.sh", "packaging/make_dmg.sh", "packaging/dmg_settings.py", "start.sh"]
+  },
+  "dependsOn": ["build-windows", "runtime-dependencies"],
+  "sections": [
+    {
+      "id": "mps-and-differences",
+      "title": "macOS 总览、MPS 加速与平台差异",
+      "global": true
+    },
+    {
+      "id": "setup-dev-and-test",
+      "title": "环境准备、开发运行、无头 CLI 与测试",
+      "global": false
+    },
+    {
+      "id": "bundle-and-release",
+      "title": "打包 .app、DMG 镜像、本机验证与版本同步",
+      "global": false
+    }
+  ]
+}
+-->
+
+<!-- starcode:section mps-and-differences -->
 # ShadowBuster macOS 构建与运行指南（Apple Silicon）
 
 面向 MacBook（Apple Silicon）的开发运行与打包流程，与 [`BUILD.md`](BUILD.md)（Windows）同构。macOS 版不做 Inno 安装包，产物为自包含的 `ShadowBuster.app`；无 CUDA，推理设备按 **MPS → CPU** 自动探测（`SB_DEVICE` 可强制覆盖）。
@@ -30,6 +61,7 @@ fp16 与 fp32 输出差异：30s 音频 SNR≈58.7dB、相关 0.99999937（对 f
 
 其余链路（DSP 脚本、Soren 母带、批处理、UI）与 Windows 完全同一套代码；`studio_backend.py` / `main.py` 的平台差异均已做成运行时分支。
 
+<!-- starcode:section setup-dev-and-test -->
 ## 环境准备（一次性）
 
 ```bash
@@ -64,7 +96,7 @@ bash packaging/runtime_sync_macos.sh
 ./start.sh
 ```
 
-`SB_*` 环境变量（与 Windows 语义一致）：`SB_PYTHON` 推理解释器、`SB_APOLLO` Apollo 组件根、`SB_SOREN` Soren 组件根、`SB_FFMPEG` ffmpeg 路径、`SB_DEVICE` 强制 `mps/cuda/cpu`、`SB_TRACE=1` 诊断打点（`SB_TRACE_FILE`，默认 `/tmp/sb_trace.log`）。
+`SB_*` 环境变量（与 Windows 语义一致）：`SB_PYTHON` 推理解释器、`SB_APOLLO` Apollo 组件根、`SB_SOREN` Soren 组件根、`SB_FFMPEG` ffmpeg 路径、`SB_DEVICE` 强制 `mps/cuda/cpu`、`SB_TRACE=1` 诊断打点（`SB_TRACE_FILE`，默认 `<TMPDIR>/sb_trace.log`）。
 
 母带依赖需要在离线 wheels 目录提供 `pedalboard==0.9.26`，并在仓库 `plugins/` 放置 macOS 版 `ZL Compressor.vst3` 和 `ZL Limiter.vst3`。打包时将两款插件一起放入应用运行时。 [ZL Compressor 0.6.1](https://github.com/ZL-Audio/ZLCompressor/releases/tag/0.6.1) · [ZL Limiter 0.0.1](https://github.com/ZL-Audio/ZLLimiter/releases/tag/0.0.1)
 
@@ -91,6 +123,7 @@ export SB_SOREN=<component_Soren_src 目录>
 
 `tests/test_gpu_offline_reuse.py` 模拟"已装 GPU 环境"这一 Windows 专属前提，已按移植惯例补 `os.name` 模拟；其余测试跨平台直接通过。
 
+<!-- starcode:section bundle-and-release -->
 ## 打包 .app
 
 ```bash

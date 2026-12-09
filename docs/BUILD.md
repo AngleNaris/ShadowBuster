@@ -1,3 +1,34 @@
+<!-- starcode:context-document
+{
+  "schemaVersion": 1,
+  "id": "build-windows",
+  "title": "ShadowBuster Windows 构建与发布指南",
+  "applicability": {
+    "modules": ["build-windows", "packaging"],
+    "paths": ["ShadowBuster.spec", "packaging/build_shell.ps1", "packaging/runtime_sync.ps1", "packaging/installer.iss", "packaging/verify_gui.ps1", "packaging/install_test.ps1", "packaging/build_gpu_env.ps1"]
+  },
+  "dependsOn": ["workspace", "runtime-dependencies"],
+  "sections": [
+    {
+      "id": "architecture-and-layout",
+      "title": "构建总览、架构与双目录结构",
+      "global": true
+    },
+    {
+      "id": "build-and-verification",
+      "title": "构建步骤与三层校验门禁",
+      "global": false
+    },
+    {
+      "id": "versioning-and-release",
+      "title": "版本号同步清单与发布流程",
+      "global": false
+    }
+  ]
+}
+-->
+
+<!-- starcode:section architecture-and-layout -->
 # ShadowBuster 构建与发布指南
 
 v1.6.14：ZL Compressor 的 pedalboard 0.9.26 装入内置 CPU 运行时，母带子进程由 `_mastering_python()` 固定使用该解释器；GPU 1.6.11 继续负责 AI/分轨处理，无需为母带依赖重新分发 CUDA 环境。安装验证实际加载 VST3，而非仅 import 包。覆盖升级使用原安装路径，不对实际安装目录执行 `install_test.ps1` 的整目录删除；该脚本只用于独立验证目录。
@@ -33,6 +64,7 @@ v1.6.12 GUI 启动修正：Windows 的 `ShadowBuster.spec` 将构建进程的 PA
 
 构建和安装后的 GUI 必须额外通过 `packaging/verify_gui.ps1`。该检查运行实际冻结 EXE 的 `--gui-smoke-test`，加载主窗口、QtWebEngine 页面及 QWebChannel 桥接，并检查界面标题、DOM、桥接就绪和版本；命令行音频处理成功不等于 GUI 启动通过。检查使用隔离的 WebView 缓存，并恢复用户窗口几何设置。
 
+<!-- starcode:section build-and-verification -->
 ## 构建步骤（开发机）
 
 ```powershell
@@ -43,7 +75,7 @@ powershell -File packaging\build_shell.ps1
 powershell -File packaging\runtime_sync.ps1
 
 # 3) 生成安装包（需先装 Inno Setup 6；winget install JRSoftware.InnoSetup）
-& "C:\Users\<you>\AppData\Local\Programs\Inno Setup 6\ISCC.exe" packaging\installer.iss
+& "<INNO_SETUP_DIR>/ISCC.exe" packaging\installer.iss
 # → packaging\out\ShadowBuster-Setup-<ver>.exe
 ```
 
@@ -61,6 +93,7 @@ powershell -File packaging\build_gpu_env.ps1
 
 修复依赖后必须重新执行三步并重新编译安装器，不能只替换 UI 外壳或复用旧的 `stage` 目录。
 
+<!-- starcode:section versioning-and-release -->
 ## 版本号同步清单
 
 | 位置 | 字段 |

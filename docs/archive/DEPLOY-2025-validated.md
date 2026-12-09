@@ -3,7 +3,7 @@
 ## 现状与决策
 
 - 界面是 PySide6 + QtWebEngine（UI 外壳）。**已可独立打包**。
-- 处理管线包含 Lew、Demucs、贝斯、鼓、声场/高频降噪、Soren 六阶段。AI 工具链在开发机 `D:\_3.AI\audio_upscale\{Apollo, Soren_src}`，
+- 处理管线包含 Lew、Demucs、贝斯、鼓、声场/高频降噪、Soren 六阶段。AI 工具链在开发机 `<EXTERNAL_ASSETS>/{Apollo, Soren_src}`，
   应用维护的贝斯/鼓/声场 DSP 源码在仓库 `apollo_scripts/`；运行时依赖 Python 环境（含 torch），**不能**把这些搬进外壳 exe（体积/兼容双输）。
 - 因此采用**"外壳 + runtime 双目录"**结构：UI exe 小，AI 运行时由安装器整体装配。
 
@@ -67,7 +67,7 @@ iscc packaging\installer.iss
 
 ## 安装器（installer.iss）
 
-- per-machine（`PrivilegesRequired=admin`），默认装 `C:\Program Files\ShadowBuster`
+- per-machine（`PrivilegesRequired=admin`），默认装 `<PROGRAM_FILES>/ShadowBuster`
   （`DefaultDirName={autopf}`），向导显示目录选择页（`DisableDirPage=no`），用户可自选。
 - 完成页"立即启动"用 `runasoriginaluser`，避免应用带着管理员令牌跑。
 

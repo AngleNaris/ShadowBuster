@@ -215,7 +215,16 @@ class StageCache:
                         self.copy(Path(p), temp / str(i))
                     manifest = {'hashes': [fingerprint(temp / str(i)) for i in range(len(outputs))], 'result': result, 'tier': self.tier}
                     (temp / 'manifest.json').write_text(json.dumps(manifest, allow_nan=False), encoding='utf-8')
-                    os.replace(temp, entry); evict()
+                    # Windows can briefly deny renaming a newly written directory.
+                    for attempt in range(5):
+                        try:
+                            os.replace(temp, entry)
+                            break
+                        except PermissionError as exc:
+                            if getattr(exc, "winerror", None) != 5 or attempt == 4:
+                                raise
+                            time.sleep(.025 * 2**attempt)
+                    evict()
                 finally:
                     if temp.exists():
                         shutil.rmtree(temp)

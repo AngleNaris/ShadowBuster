@@ -173,6 +173,8 @@ def test_asset_versions_bumped_for_cache_busting():
     # + 密度/压缩范围原位翻转卡、报告页量化明细、实时 DAW 仪表 Tab。
     # + 仪表视图三频极坐标声场动态（填充/描边/外侧点阵）与响度走势精简。
     # + 母带参考音频支持一键清除（#btn-ref-clear）；响度走势图切歌/切版本不清空轨迹。
-    assert 'style.css?v=101' in HTML
+    # + 夜间 KFL 2.0.0 精磨：预设卡标题防碰撞、隐藏按钮防泄漏、弹窗按钮主题统一与居中、
+    #   队列悬停浮现（MIN-7）、无圆角推子帽（RAD-4）、统一 Escape/焦点流与持久化修复。
+    assert 'style.css?v=102' in HTML
     assert 'draft_audio.js?v=8' in HTML
-    assert 'app.js?v=100' in HTML
+    assert 'app.js?v=101' in HTML

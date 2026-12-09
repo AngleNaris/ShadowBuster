@@ -138,3 +138,39 @@ def test_evict_keeps_tier_a_ai_product_over_newer_cheap_dsp(tmp_path):
     surviving = list(pc.entries())
     assert ai_entry in surviving                   # AI 产物被保下来
     assert len(surviving) == 1                     # 超容量后只剩 Tier A，Tier C 先被淘汰
+
+
+@pytest.mark.parametrize("denials, expected_attempts, published", [(1, 2, True), (100, 5, False)])
+def test_windows_cache_publication_retries_are_bounded(tmp_path, monkeypatch, denials,
+                                                       expected_attempts, published):
+    replace = pc.os.replace
+    attempts = []
+
+    def busy(source, destination):
+        attempts.append(source)
+        if len(attempts) <= denials:
+            error = PermissionError("cache directory temporarily in use")
+            error.winerror = 5
+            raise error
+        return replace(source, destination)
+
+    monkeypatch.setattr(pc.os, "replace", busy)
+    monkeypatch.setattr(pc.time, "sleep", lambda delay: None)
+    src = tmp_path / "input"
+    src.write_bytes(b"input")
+    out = tmp_path / "output"
+    cache = pc.StageCache()
+
+    def compute():
+        out.write_bytes(b"processed")
+        return .9
+
+    assert cache.run("stage", [src], {}, [out], compute) == .9
+    assert len(attempts) == expected_attempts
+    assert out.read_bytes() == b"processed"
+    assert bool(pc.entries()) == published
+    assert not list(pc.root().glob("pending-*"))
+    if published:
+        out.unlink()
+        cache.run("stage", [src], {}, [out], lambda: pytest.fail("cache was not reused"))
+        assert out.read_bytes() == b"processed"
