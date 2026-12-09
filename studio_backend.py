@@ -212,6 +212,9 @@ PYTHON, APOLLO_DIR, SOREN_DIR, ASSETS = _resolve_runtime()
 DSP_DIR = (APOLLO_DIR if ASSETS is not None or getattr(sys, "frozen", False)
            else Path(os.environ.get("SB_DSP", DEV_DSP)))
 MASTERING_ROOT = Path(ASSETS) if ASSETS is not None else Path(__file__).parent
+if sys.platform == "darwin" and getattr(sys, "frozen", False) and ASSETS is None:
+    MASTERING_ROOT = Path(sys._MEIPASS) / "runtime-sources"
+    DSP_DIR = MASTERING_ROOT / "apollo_scripts"
 
 
 def _mastering_python():
@@ -236,6 +239,8 @@ def auto_device():
     if override in ("mps", "cuda", "cpu"):
         _tr(f"auto_device: override SB_DEVICE={override}")
         return override
+    if sys.platform == "darwin":
+        return "cpu"  # MPS is opt-in until compatibility is verified per model.
     _tr("auto_device: start")
     py = PYTHON
     probe = ("import torch;"
@@ -260,6 +265,10 @@ def ffmpeg_bin():
     shared = os.environ.get("SHADOW_RUNTIME_FFMPEG")
     if shared and Path(shared).is_absolute() and Path(shared).is_file():
         return shared
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        bundled = Path(sys._MEIPASS) / "bin" / "ffmpeg"
+        if bundled.is_file():
+            return str(bundled)
     if ASSETS is not None:
         exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
         cand = ASSETS / "ffmpeg" / "bin" / exe_name
@@ -753,19 +762,29 @@ def stage_demucs(input_wav, out_dir, model="htdemucs", progress=None, cancel=Non
     # htdemucs_6s（opt-in）额外输出 guitar/piano；产物目录以模型名命名（见 run_pipeline）。
     cmd = [PYTHON, "-m", "demucs", "--float32", "--clip-mode=none", "-n", model,
            "-o", str(out_dir), str(input_wav)]
-    # macOS Apple Silicon：demucs CLI 缺省按 cuda→cpu 选择，MPS 永远选不上，
-    # 显式传 -d mps 走 GPU（实测分轨与 CPU 数值一致、约 2 倍速）；CUDA 保持
-    # demucs 自带探测，Windows 行为不变。
+    # Use the portable soundfile runner on macOS and for Manager’s shared runtime.
     shared_python = os.environ.get("SHADOW_RUNTIME_GPU_PYTHON")
-    if shared_python and Path(shared_python) == Path(PYTHON):
+    if sys.platform == "darwin" or (shared_python and Path(shared_python) == Path(PYTHON)):
         worker = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "apollo_scripts" / "demucs_shared.py"
         cmd = [PYTHON, "-I", "-B", str(worker), str(Path(input_wav).resolve()),
-               str(out_dir.resolve()), model, device or "auto"]
-    elif device == "mps":
-        cmd += ["-d", "mps"]
+               str(out_dir.resolve()), model, device or ("cpu" if sys.platform == "darwin" else "auto")]
+    elif device in ("cpu", "cuda"):
+        cmd += ["-d", device]
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     # 流式解析 demucs 的 tqdm 百分比 → 真实阶段进度
-    _run_stream(cmd, out_dir, env=env, cancel=cancel,
-                on_progress=(lambda f: progress(f, "Demucs 六轨分离" if model == "htdemucs_6s" else "Demucs 四轨分离")) if progress else None)
+    on_progress = ((lambda f: progress(f, "Demucs 六轨分离" if model == "htdemucs_6s" else "Demucs 四轨分离"))
+                   if progress else None)
+    try:
+        _run_stream(cmd, out_dir, env=env, cancel=cancel, on_progress=on_progress)
+    except PipelineError as exc:
+        if sys.platform != "darwin" or device != "mps" or "DEMUCS_MPS_UNSUPPORTED" not in str(exc):
+            raise
+        if cancel and cancel():
+            raise PipelineError("用户取消") from exc
+        if progress:
+            progress(0.0, "Demucs MPS 不支持此模型操作，改用 CPU")
+        _tr("Demucs MPS unavailable or unsupported; retrying on CPU")
+        _run_stream([*cmd[:-1], "cpu"], out_dir, env=env, cancel=cancel, on_progress=on_progress)
     if progress:
         progress(1.0, "分离完成")
 

@@ -28,4 +28,14 @@ if __name__ == "__main__":
     audio_file, output_dir, model_id, device = sys.argv[1:]
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
-    separate(Path(audio_file), Path(output_dir), model_id, device)
+    if device == "mps" and not torch.backends.mps.is_available():
+        sys.exit("DEMUCS_MPS_UNSUPPORTED: MPS not available")
+    try:
+        separate(Path(audio_file), Path(output_dir), model_id, device)
+    except (NotImplementedError, RuntimeError) as exc:
+        message = str(exc).lower()
+        if device == "mps" and "mps" in message and any(
+            marker in message for marker in ("not implemented", "not supported", "does not support")
+        ):
+            sys.exit(f"DEMUCS_MPS_UNSUPPORTED: {exc}")
+        raise

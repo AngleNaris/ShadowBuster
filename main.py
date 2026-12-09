@@ -5,6 +5,10 @@ PySide6 + QWebEngineView + QWebChannel，加载 ui/index.html（KFL 合规 DAW �
 import os
 import sys
 
+if sys.platform == "darwin" and getattr(sys, "frozen", False):
+    # External Python workers import source files from the sealed Resources directory.
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+
 if __name__ == "__main__" and any(arg in sys.argv[1:] for arg in ("--cli", "--help", "--version")):
     from processing_cli import main as cli_main
     raise SystemExit(cli_main())
@@ -60,7 +64,7 @@ def app_cache_dir():
 def _migrate_legacy_storage(target):
     """旧版把 WebView 存储放在应用目录/包内：启动时一次性搬迁到缓存目录。
     搬迁失败（旧实例占用等）静默跳过，不影响本次启动。"""
-    candidates = [ROOT / "webview_storage"]
+    candidates = [] if getattr(sys, "frozen", False) and sys.platform == "darwin" else [ROOT / "webview_storage"]
     if getattr(sys, "frozen", False) and sys.platform == "darwin":
         try:
             from PySide6.QtCore import QStandardPaths
@@ -1350,15 +1354,14 @@ if sys.platform == "darwin":
         from Foundation import NSMakeRect, NSZeroRect
 
         class _FillIconView(NSView):
-            """按当前 bounds 绘制图标：内容占 ~80.5%（与其他应用图标的
-            824/1024 模板内容区一致），Dock 任意缩放磁贴都自动适配。"""
+            """Draw the same padded square ICNS as the bundle without system masking."""
             image = None
 
             def drawRect_(self, rect):
                 if self.image is None:
                     return
                 b = self.bounds()
-                inset = b.size.width * 0.0975   # (1024-824)/2/1024，对齐系统模板边距
+                inset = 0  # The generated ICNS already includes aligned padding.
                 self.image.drawInRect_fromRect_operation_fraction_(
                     NSMakeRect(b.origin.x + inset, b.origin.y + inset,
                                b.size.width - 2 * inset, b.size.height - 2 * inset),
@@ -1378,8 +1381,8 @@ def apply_custom_dock_icon(window):
     if _FillIconView is None:
         return
     try:
-        from Foundation import NSApplication, NSImage
-        icon_path = ROOT / "ui" / "logo.png"   # 1024px 红边直角设计
+        from AppKit import NSApplication, NSImage
+        icon_path = ROOT / ("wave3-icon" if getattr(sys, "frozen", False) else "ui") / "logo.icns"
         image = NSImage.alloc().initWithContentsOfFile_(str(icon_path))
         if image is None:
             backend._tr("dock tile: icon load failed")
