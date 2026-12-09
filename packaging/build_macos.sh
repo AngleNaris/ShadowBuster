@@ -3,9 +3,8 @@
 # 产物: dist/ShadowBuster.app
 #   Contents/MacOS/ShadowBuster        PyInstaller 外壳（QtWebEngine UI）
 #   Contents/MacOS/_internal/ui        前端界面
-#   Contents/MacOS/runtime/            env + Apollo + Soren_src + ffmpeg + 权重
-# 前置: packaging/runtime_sync_macos.sh --runtime 的产物（不存在时自动装配），
-#       ui/logo.icns（不存在时由 make_icns.sh 生成），.venv-shell（PyInstaller）。
+#   Contents/Resources/runtime/            env + Apollo + Soren_src + ffmpeg + 权重
+# 前置: packaging/stage_portable_macos.sh 的产物与 .venv-shell（PyInstaller）。
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$REPO_ROOT"
@@ -13,10 +12,10 @@ cd "$REPO_ROOT"
 SHELL_PY="${SB_SHELL_PY:-$REPO_ROOT/.venv-shell/bin/python}"
 [[ -x "$SHELL_PY" ]] || { echo "[build] 缺少 ${SHELL_PY}（先建 .venv-shell 装 PySide6/PyInstaller）" >&2; exit 1; }
 
-STAGE="$REPO_ROOT/packaging/stage/runtime"
-if [[ "${SB_SHELL_ONLY:-0}" != 1 && ! -x "$STAGE/env/bin/python" ]]; then
-    echo "[build] runtime 未装配，先执行 runtime_sync_macos.sh --runtime ..."
-    bash "$REPO_ROOT/packaging/runtime_sync_macos.sh" --runtime
+STAGE="${SB_MAC_RUNTIME_STAGE:-$REPO_ROOT/packaging/stage/runtime-portable}"
+if [[ "${SB_SHELL_ONLY:-0}" != 1 && ( ! -x "$STAGE/env/bin/python" || ! -f "$STAGE/.offline-arm64" ) ]]; then
+    echo "[build] 缺少可迁移推理运行时，请先运行 packaging/stage_portable_macos.sh 并设置 SB_MAC_RUNTIME_STAGE" >&2
+    exit 1
 fi
 mkdir -p "$REPO_ROOT/build/macos-icon"
 export SB_BUILD_ICNS="$REPO_ROOT/build/macos-icon/logo.icns"
@@ -47,8 +46,7 @@ fi
 
 if [[ "${SB_SHELL_ONLY:-0}" != 1 ]]; then
     echo "[build] 拷入推理 runtime（约 1.5 GB，稍候）..."
-    rm -rf "$APP/Contents/MacOS/runtime"
-    cp -R "$STAGE" "$APP/Contents/MacOS/runtime"
+    ditto "$STAGE" "$APP/Contents/Resources/runtime"
 fi
 
 # Local acceptance only. Re-seal after replacing the WebEngine framework or staging runtime.
