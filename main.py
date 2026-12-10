@@ -26,10 +26,6 @@ from pathlib import Path
 if sys.platform == "win32":
     os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
 
-os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS",
-                      "--disable-sandbox --no-sandbox --disable-dev-shm-usage")
-os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
-
 from PySide6.QtCore import QObject, Qt, Signal, Slot, QUrl, QEvent, QTimer, QPoint, QSize, QSettings
 from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
@@ -1269,7 +1265,8 @@ class StudioWindow(QMainWindow):
         self.view.setPage(page)
 
         settings = self.view.settings()
-        settings.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
+        # 前端资源完全本地化，禁止 file:// 页面访问远端 URL。
+        settings.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, False)
         # 预览视图用 <audio> 播放本地临时 WAV：file:// 页面需要显式允许文件互访。
         settings.setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, True)
         settings.setAttribute(QWebEngineSettings.JavascriptEnabled, True)
