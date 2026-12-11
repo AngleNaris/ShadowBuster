@@ -180,6 +180,8 @@ def _resolve_runtime():
         if apollo.is_dir() and (soren.is_dir() or (root / "mastering").is_dir()):
             return upy, apollo, soren, root
     roots = [ROOT / "runtime"]
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        roots.insert(0, ROOT.parent / "Resources" / "runtime")
     if os.name != "nt":
         # PyInstaller 冻结后 datas 在 _internal 下；开发布局不存在该目录，自然跳过
         roots.append(ROOT / "_internal" / "runtime")
@@ -212,6 +214,9 @@ PYTHON, APOLLO_DIR, SOREN_DIR, ASSETS = _resolve_runtime()
 DSP_DIR = (APOLLO_DIR if ASSETS is not None or getattr(sys, "frozen", False)
            else Path(os.environ.get("SB_DSP", DEV_DSP)))
 MASTERING_ROOT = Path(ASSETS) if ASSETS is not None else Path(__file__).parent
+if sys.platform == "darwin" and getattr(sys, "frozen", False) and ASSETS is None:
+    MASTERING_ROOT = Path(sys._MEIPASS) / "runtime-sources"
+    DSP_DIR = MASTERING_ROOT / "apollo_scripts"
 
 
 def _mastering_python():
@@ -236,6 +241,8 @@ def auto_device():
     if override in ("mps", "cuda", "cpu"):
         _tr(f"auto_device: override SB_DEVICE={override}")
         return override
+    if sys.platform == "darwin":
+        return "cpu"  # MPS is opt-in until compatibility is verified per model.
     _tr("auto_device: start")
     py = PYTHON
     probe = ("import torch;"
@@ -255,11 +262,23 @@ def auto_device():
         return "cpu"
 
 
+def _portable_macos_runtime():
+    return sys.platform == "darwin" and ASSETS is not None and (ASSETS / ".offline-arm64").is_file()
+
+
+def default_demucs_model():
+    return "htdemucs" if _portable_macos_runtime() else "htdemucs_6s"
+
+
 def ffmpeg_bin():
     """选择 Manager 的共享 FFmpeg，缺失时使用应用原有来源。"""
     shared = os.environ.get("SHADOW_RUNTIME_FFMPEG")
     if shared and Path(shared).is_absolute() and Path(shared).is_file():
         return shared
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        bundled = Path(sys._MEIPASS) / "bin" / "ffmpeg"
+        if bundled.is_file():
+            return str(bundled)
     if ASSETS is not None:
         exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
         cand = ASSETS / "ffmpeg" / "bin" / exe_name
@@ -372,6 +391,9 @@ def _run(cmd, cwd, timeout=None, env=None):
         env = os.environ.copy()
     env = dict(env)
     env.setdefault("PYTHONIOENCODING", "utf-8")
+    if _portable_macos_runtime():
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env.pop("PYTHONHOME", None)
     proc = subprocess.run(
         cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout,
         encoding="utf-8", errors="replace", creationflags=_NO_WINDOW,
@@ -397,6 +419,9 @@ def _run_stream(cmd, cwd, env=None, on_progress=None, cancel=None):
         env = os.environ.copy()
     env = dict(env)
     env.setdefault("PYTHONIOENCODING", "utf-8")
+    if _portable_macos_runtime():
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env.pop("PYTHONHOME", None)
     proc = subprocess.Popen(
         cmd, cwd=str(cwd), env=env,
         creationflags=_NO_WINDOW,
@@ -485,6 +510,9 @@ class _AudioWorker:
         env = os.environ.copy()
         env["PYTHONPATH"] = str(MASTERING_ROOT)
         env.setdefault("PYTHONIOENCODING", "utf-8")
+        if _portable_macos_runtime():
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            env.pop("PYTHONHOME", None)
         self._proc = subprocess.Popen(
             [PYTHON, "-u", "-m", "audio_worker"], cwd=str(MASTERING_ROOT), env=env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -743,8 +771,14 @@ def stage_demucs(input_wav, out_dir, model="htdemucs", progress=None, cancel=Non
         # 权重已随 runtime 预置 → 定向 TORCH_HOME，保证离线可用
         torch_home = ASSETS / "torch_home"
         hf_home = ASSETS / "hf_home"
-        torch_home.mkdir(parents=True, exist_ok=True)
-        hf_home.mkdir(parents=True, exist_ok=True)
+        if _portable_macos_runtime():
+            if model != "htdemucs":
+                raise PipelineError("macOS 离线包仅包含 htdemucs 四轨模型，请选择四轨分离。")
+            if not (torch_home / "hub/checkpoints/955717e8-8726e21a.th").is_file():
+                raise PipelineError("离线 htdemucs 权重缺失，请重新安装 ShadowBuster。")
+        else:
+            torch_home.mkdir(parents=True, exist_ok=True)
+            hf_home.mkdir(parents=True, exist_ok=True)
         env["TORCH_HOME"] = str(torch_home)
         env["HF_HOME"] = str(hf_home)
         env["HF_HUB_OFFLINE"] = "1"
@@ -753,19 +787,31 @@ def stage_demucs(input_wav, out_dir, model="htdemucs", progress=None, cancel=Non
     # htdemucs_6s（opt-in）额外输出 guitar/piano；产物目录以模型名命名（见 run_pipeline）。
     cmd = [PYTHON, "-m", "demucs", "--float32", "--clip-mode=none", "-n", model,
            "-o", str(out_dir), str(input_wav)]
-    # macOS Apple Silicon：demucs CLI 缺省按 cuda→cpu 选择，MPS 永远选不上，
-    # 显式传 -d mps 走 GPU（实测分轨与 CPU 数值一致、约 2 倍速）；CUDA 保持
-    # demucs 自带探测，Windows 行为不变。
+    # Use the portable soundfile runner on macOS and for Manager’s shared runtime.
     shared_python = os.environ.get("SHADOW_RUNTIME_GPU_PYTHON")
-    if shared_python and Path(shared_python) == Path(PYTHON):
+    if sys.platform == "darwin" or (shared_python and Path(shared_python) == Path(PYTHON)):
         worker = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "apollo_scripts" / "demucs_shared.py"
         cmd = [PYTHON, "-I", "-B", str(worker), str(Path(input_wav).resolve()),
-               str(out_dir.resolve()), model, device or "auto"]
-    elif device == "mps":
-        cmd += ["-d", "mps"]
+               str(out_dir.resolve()), model, device or ("cpu" if sys.platform == "darwin" else "auto")]
+        if _portable_macos_runtime():
+            cmd.append(str(torch_home / "hub" / "checkpoints"))
+    elif device in ("cpu", "cuda"):
+        cmd += ["-d", device]
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     # 流式解析 demucs 的 tqdm 百分比 → 真实阶段进度
-    _run_stream(cmd, out_dir, env=env, cancel=cancel,
-                on_progress=(lambda f: progress(f, "Demucs 六轨分离" if model == "htdemucs_6s" else "Demucs 四轨分离")) if progress else None)
+    on_progress = ((lambda f: progress(f, "Demucs 六轨分离" if model == "htdemucs_6s" else "Demucs 四轨分离"))
+                   if progress else None)
+    try:
+        _run_stream(cmd, out_dir, env=env, cancel=cancel, on_progress=on_progress)
+    except PipelineError as exc:
+        if sys.platform != "darwin" or device != "mps" or "DEMUCS_MPS_UNSUPPORTED" not in str(exc):
+            raise
+        if cancel and cancel():
+            raise PipelineError("用户取消") from exc
+        if progress:
+            progress(0.0, "Demucs MPS 不支持此模型操作，改用 CPU")
+        _tr("Demucs MPS unavailable or unsupported; retrying on CPU")
+        _run_stream([*cmd[:-1], "cpu"], out_dir, env=env, cancel=cancel, on_progress=on_progress)
     if progress:
         progress(1.0, "分离完成")
 
@@ -1074,6 +1120,8 @@ STEM_EQ_DB_RANGE = (0.0, 6.0)      # mud 削减 / presence / harsh 收敛 / widt
 
 def validate_demucs_model(demucs_model):
     """分离模型在跑任何推理前校验；模型名同时决定 stem 产物拓扑与缓存身份。"""
+    if _portable_macos_runtime() and demucs_model == "htdemucs_6s":
+        raise PipelineError("macOS 离线包仅包含 htdemucs 四轨模型，请选择四轨分离。")
     if demucs_model not in DEMUCS_MODELS:
         raise PipelineError(
             f"未知分离模型: {demucs_model!r}（可选: {'/'.join(DEMUCS_MODELS)}）")
@@ -1565,7 +1613,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
                  balance_mode=REFERENCE_MODE, style_mode=None, style_blend=None,
                  cache_enabled=True, noise_mode=None, noise_low_hz=None,
                  noise_high_hz=None, noise_max_attenuation_db=None,
-                 demucs_model="htdemucs_6s", guitar_gain_db=0.0, guitar_mud_cut_db=0.0,
+                 demucs_model=None, guitar_gain_db=0.0, guitar_mud_cut_db=0.0,
                  guitar_presence_db=0.0, guitar_harsh_cut_db=0.0, guitar_width_db=0.0,
                  synth_gain_db=0.0, synth_mud_cut_db=0.0, synth_presence_db=0.0,
                  synth_harsh_cut_db=0.0, synth_width_db=0.0,
@@ -1633,6 +1681,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
     # 新参数先于输入文件存在性校验：显式传参错误在跑任何阶段/推理前失败。
     validate_noise_options(noise_mode, noise_low_hz, noise_high_hz,
                            noise_max_attenuation_db)
+    demucs_model = demucs_model if demucs_model is not None else default_demucs_model()
     validate_demucs_model(demucs_model)
     stem_controls = {
         "guitar": dict(gain_db=guitar_gain_db, mud_cut_db=guitar_mud_cut_db,

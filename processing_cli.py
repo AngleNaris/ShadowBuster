@@ -158,9 +158,9 @@ def main(argv=None):
                         help='adaptive_all noise band upper edge (Hz)')
     parser.add_argument('--noise-max-attenuation-db', type=bounded(0, 6), default=6.0,
                         help='adaptive_all maximum attenuation cap (dB)')
-    parser.add_argument('--demucs-model', choices=['htdemucs', 'htdemucs_6s'], default='htdemucs_6s',
+    parser.add_argument('--demucs-model', choices=['htdemucs', 'htdemucs_6s'], default=None,
                         help='Separation model: htdemucs=legacy 4-stem ('
-                             'compatibility); htdemucs_6s=default six-stem that also outputs '
+                             'macOS offline default); htdemucs_6s=six-stem that also outputs '
                              'guitar/piano, routes a guitar enhancer and a synth group '
                              '(other+piano merged) enhancer')
     for prefix in ('guitar', 'synth'):

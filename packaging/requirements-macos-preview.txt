@@ -1,0 +1,11 @@
+# Local arm64 acceptance shell and separate Demucs runtime (CPython 3.11).
+PySide6==6.10.2
+pyinstaller==6.22.3
+pyobjc-framework-Cocoa
+numpy<2.4
+scipy
+soundfile
+pyloudnorm==0.2.0
+torch==2.8.0
+torchaudio==2.8.0
+demucs==4.1.0
