@@ -1,6 +1,7 @@
 """Prepare bounded PCM snippets for approximate live audition, never final export."""
 import base64
 import json
+import os
 from pathlib import Path
 import threading
 import tempfile
@@ -76,6 +77,10 @@ class Session:
             self.files = files
             self._cv.notify_all()
 
+    @property
+    def failed(self):
+        return self._error is not None or self._cancel()
+
     def fail(self, error):
         with self._cv:
             self._error = error
@@ -111,7 +116,7 @@ class Session:
                 ready = self._cover(f0, f1)
                 if ready is not None:
                     break
-                self._cv.wait()
+                self._cv.wait(timeout=0.2)
             files, offset = ready
             buffers = {}
             for name, path in files.items():
@@ -146,7 +151,7 @@ def _bounded_tone_curve(backend, work, original, reference, style_mode, cancel):
     curve_file = work / 'curve.json'
     cmd = [backend.PYTHON, '-m', 'mastering.draft_curve', str(original), str(reference), str(curve_file)]
     def compute():
-        backend._run_stream(cmd, backend.MASTERING_ROOT, cancel=cancel)
+        backend._run_stream(cmd, backend.MASTERING_ROOT, env=backend._ffmpeg_env(os.environ.copy()), cancel=cancel)
     code = [backend.MASTERING_ROOT / 'mastering' / p
             for p in ('draft_curve.py', 'guard.py', 'matchering_adapter.py')]
     cache = pipeline_cache.StageCache(True, {'draft_curve': 1, 'python': str(backend.PYTHON),

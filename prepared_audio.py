@@ -56,7 +56,7 @@ def lew(backend, input_wav, out_wav, *, cache_enabled=True, **kwargs):
         else:
             dry = Path(temp)/'original.wav'
             def mix():
-                backend.ffmpeg_convert(input_wav, dry)
+                backend.ffmpeg_convert(input_wav, dry, cancel=kwargs.get('cancel'))
                 backend.mix_wet_dry(dry, raw, out_wav, wet)
             # FLOAT WAV can contain a creation timestamp in its PEAK chunk.
             # Restore the mixed artifact too, keeping downstream content keys stable.
@@ -82,7 +82,7 @@ def endpoints(backend, source, work, *, quality=1, device='cuda', reconstruct=Tr
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     original, raw = work/'original.wav', work/'raw.wav'
-    backend.ffmpeg_convert(source, original)
+    backend.ffmpeg_convert(source, original, **({"cancel": cancel} if cancel else {}))
     def phase(offset, span):
         return (lambda f, label: progress(offset+span*f, label)) if progress else None
     if reconstruct:
@@ -90,9 +90,10 @@ def endpoints(backend, source, work, *, quality=1, device='cuda', reconstruct=Tr
             cache_enabled=cache_enabled, progress=phase(0, .4), cancel=cancel)
     else:
         raw = original
-    dry_stems = demucs(backend, original, work/'dry_stems', model='htdemucs_6s', device=device,
+    model = backend.default_demucs_model()
+    dry_stems = demucs(backend, original, work/'dry_stems', model=model, device=device,
                       cache_enabled=cache_enabled, progress=phase(.4, .3) if reconstruct else progress, cancel=cancel)
-    wet_stems = demucs(backend, raw, work/'wet_stems', model='htdemucs_6s', device=device,
+    wet_stems = demucs(backend, raw, work/'wet_stems', model=model, device=device,
                       cache_enabled=cache_enabled, progress=phase(.7, .3), cancel=cancel) if reconstruct else dry_stems
     return original, raw, dry_stems, wet_stems
 

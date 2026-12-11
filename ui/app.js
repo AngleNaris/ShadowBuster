@@ -88,8 +88,17 @@
       });
       api.failed.connect((msg) => {
         fx.setActive(false);
-        failStages();
-        showErrorModal("处理过程发生错误，未能完成。", msg || "", "");
+        const cancelled = msg === "用户取消";
+        if (state.fileStatuses[state.currentFileIndex] === "processing") {
+          setFileStatus(state.currentFileIndex, cancelled ? "pending" : "fail");
+        }
+        if (cancelled) {
+          document.querySelectorAll(".stage").forEach(el => el.classList.remove("active"));
+          announce("已停止处理");
+        } else {
+          failStages();
+          showErrorModal("处理过程发生错误，未能完成。", msg || "", "");
+        }
         finishProcessing();
       });
       // OS 文件拖入：Qt 层取路径后推给前端队列
@@ -1434,6 +1443,7 @@
         if (state.processing||draft.busy) return;
         item.classList.add("leaving");
         setTimeout(() => {
+          if (state.processing || draft.busy) { item.classList.remove("leaving"); return; }
           const index=state.files.indexOf(f);if(index<0)return;
           state.files.splice(index, 1);
           state.fileStatuses.splice(index, 1);
@@ -1763,6 +1773,8 @@
   }
 
   async function startProcess() {
+    if (state.processing) return;
+    if (!api) { announce("工作台正在连接，请稍后重试"); return; }
     if (draft.busy) { announce("请先完成或取消草稿准备"); return; }
     // 处理不再打断试听：草稿播放走 WebAudio、处理走后端进程，二者不争用；
     // 处理完成后若产物变化，参数失效检查会自动把播放切到原声，仍不停止。
@@ -1775,6 +1787,7 @@
     state.startTime = Date.now();
     state.fi = 0; state.ftotal = state.files.length; state.si = 0; state.frac = 0;
     state.currentFileIndex = -1;
+    const previousStatuses = state.fileStatuses;
     state.fileStatuses = state.files.map(() => "pending");
     renderFileList();
     fx.setActive(true);
@@ -1782,15 +1795,19 @@
     document.querySelectorAll(".stage").forEach((s) => s.classList.remove("active", "done", "error"));
 
     try {
-      await api.process({
+      const accepted = await api.process({
         files: state.files,
         output: state.output,
         reference: state.reference,
         ...collectParams(),
       });
+      if (!accepted) throw new Error("处理资源正忙或任务未能启动。请等待草稿、GPU 检查或缓存维护完成后重试。");
     } catch (e) {
       fx.setActive(false);
+      state.fileStatuses = previousStatuses;
       finishProcessing();
+      renderFileList();
+      showErrorModal("未能启动处理", e.message || String(e), "");
     }
   }
 
@@ -2044,7 +2061,8 @@
       if (GpuState.installed) gpuRow();
       else if (r.device === "mps") gpuStatusEl.textContent = "GPU 加速已启用（Apple Silicon MPS）";
     } else if (r.type === "busy") {
-      if (GpuState.downloading) return;
+      if (GpuState.downloading || r.op === "process") return;
+      if (r.op === "check") GpuState.checking = false;
       gpuProg.hidden = true;
       gpuCancelBtn.hidden = true;
       gpuRestartBtn.hidden = true;
@@ -2080,11 +2098,11 @@
       if (!GpuState.installed) { gpuDlBtn.hidden = false; gpuDlBtn.disabled = false; }
     }
   }
-  gpuDlBtn.addEventListener("click", () => {
+  gpuDlBtn.addEventListener("click", async () => {
     if (!api || !api.startGpuInstall || GpuState.checking || GpuState.downloading) return;
     gpuDlBtn.disabled = true;
     gpuStatusEl.textContent = "正在准备下载…";
-    const started = api.startGpuInstall();
+    const started = await api.startGpuInstall();
     if (started === false) {
       gpuDlBtn.disabled = false;
       gpuStatusEl.textContent = "GPU 环境正在检查或安装，请稍后重试";
@@ -2180,6 +2198,7 @@
       syncCacheCapacity(cacheInfo.capacity_gb);
       cacheMessage = r.type === "cleared" ? "已清空" : "";
     } else if (r.type === "busy") {
+      if (r.op === "process") return;
       cacheBusy = false;
       cacheMessage = r.op === "capacity" ? "处理进行中，请稍后再改容量" : "处理进行中，请稍后再清空";
     } else if (r.type === "error") {
@@ -2428,8 +2447,13 @@ function ensureSpec(path) {
 function onPreviewOutputPeaks(raw) {
   let p = null;
   try { p = JSON.parse(raw); } catch (e) { return; }
-  if (!p || !p.path || !p.spec) return;
+  if (!p || !p.path) return;
   const key = normPath(p.path);
+  specRequested.delete(key);
+  if (!p.spec) {
+    if (p.error) announce("读取频谱失败：" + p.error);
+    return;
+  }
   const spec = decodeSpec(p.spec);
   const entry = { spec, duration: Number(spec.duration) || 0 };
   specCache.set(key, entry);
@@ -2437,7 +2461,9 @@ function onPreviewOutputPeaks(raw) {
 }
 
 function fileUrl(path) {
-  return "file:///" + encodeURI(String(path).replace(/\\/g, "/"));
+  const normalized = normPath(path);
+  const prefix = normalized.startsWith("//") ? "file:" : normalized.startsWith("/") ? "file://" : "file:///";
+  return prefix + encodeURI(normalized).replace(/#/g, "%23").replace(/\?/g, "%3F");
 }
 const SPEC_STOPS = [
   [0.0, 0, 0, 4], [0.12, 24, 12, 66], [0.25, 74, 12, 107], [0.38, 120, 28, 109],
@@ -2857,9 +2883,9 @@ function onAudioInfo(raw) {
   transport.duration=p.duration;transport.range=[0,0];setPlayerLoop();renderPlayerRuler();paintTransport();
 }
 async function refreshPreviewOutputs() {
-  const file=state.selectedFile;let outs=[];
+  const file=state.selectedFile, output=state.output;let outs=[];
   try {if(file&&state.output)outs=JSON.parse(await api.listOutputs(state.output,stemOf(file))).outputs||[];}catch(e){}
-  if(file!==transport.file)return;
+  if(file!==transport.file || output!==state.output)return;
   transport.versions=outs;
   if(!['original','draft'].includes(transport.source)&&!outs.some(x=>x.path===transport.source))chooseSource('original',false);
   renderPlayerSources();
@@ -2882,7 +2908,8 @@ async function onDraftReady(raw) {
   if(draft.key!==draftKey()){draft.busy=false;cacheState('stale','输入或参考已变化，请准备缓存');paintTransport();renderPlayerSources();return;}
   try {
     await draft.player.load(p);
-    if(p.id!==draft.id||draft.key!==draftKey()){draft.player.stop();draft.busy=false;cacheState('stale','输入或参考已变化，请准备缓存');paintTransport();renderPlayerSources();return;}
+    if(p.id!==draft.id)return;
+    if(draft.key!==draftKey()){draft.player.stop();draft.busy=false;cacheState('stale','输入或参考已变化，请准备缓存');paintTransport();renderPlayerSources();return;}
     const resumeAt=playerPosition(),resumePlaying=playerPlaying();if(!p.restored||['original','draft'].includes(transport.source))nativeAudio.pause();
     draft.busy=false;draft.ready=true;if(!p.restored)transport.source='draft';draft.player.original(transport.source==='original');
     draft.player.params(collectParams());draft.player.volume(getMonitorVolume()/100);draft.player.seek(!p.restored && !resumePlaying && (resumeAt<p.windowStart || resumeAt>=p.windowEnd)
@@ -2895,6 +2922,11 @@ async function onDraftReady(raw) {
 function onDraftFailed(raw) {
   const p=JSON.parse(raw);if(p.id!==draft.id)return;
   draft.busy=false;draft.ready=false;playerError('');flashCacheError();renderPlayerSources();paintTransport();
+  if(p.error && p.error!=='用户取消'){
+    const reason='试听准备失败：'+p.error;
+    $('player-track').title=reason;
+    announce(reason);
+  }
 }
 function onDraftProgress(raw) {const p=JSON.parse(raw);if(p.id===draft.id&&draft.key===draftKey())cacheState('preparing',`${p.label} · ${Math.round(p.fraction*100)}%`,p.fraction);}
 async function togglePlayer() {
@@ -2908,7 +2940,7 @@ async function togglePlayer() {
   }catch(e){playerError('播放失败：'+String(e));}
   paintTransport();
 }
-draft.player.onneed=p=>api.draftReadChunk(draft.id,p.index,p.generation);
+draft.player.onneed=p=>{if(p.session===draft.id)api.draftReadChunk(p.session,p.index,p.generation);};
 draft.player.onposition=p=>{if(usesDraftEngine()){if($('draft-play').dataset.playing!==String(p.playing))paintTransport();else paintPlaybackPosition();}};
 $('draft-play').addEventListener('click',togglePlayer);
 $('player-start').addEventListener('click',()=>seekPlayer(0));

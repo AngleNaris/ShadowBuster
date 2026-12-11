@@ -3,8 +3,8 @@
 """
 import json
 import math
+import queue
 import os
-import signal
 import sys
 import time
 import shutil
@@ -12,6 +12,8 @@ import tempfile
 import threading
 import subprocess
 from pathlib import Path
+
+import runtime_process
 
 from apollo_scripts.low_freq_policy import low_frequency_authorization
 from apollo_scripts.stage_metadata import (SCHEMA_VERSION, audio_metadata,
@@ -250,10 +252,7 @@ def auto_device():
              "and torch.backends.mps.is_available();"
              "print('mps' if _mps else ('cuda' if torch.cuda.is_available() else 'cpu'))")
     try:
-        probe_run = subprocess.run(
-            [str(py), "-c", probe],
-            capture_output=True, text=True, timeout=120, creationflags=_NO_WINDOW,
-        )
+        probe_run = runtime_process.capture([str(py), "-c", probe], timeout=120)
         dev = probe_run.stdout.strip().splitlines()[-1] if probe_run.stdout.strip() else ""
         _tr(f"auto_device: probe({py}) -> {dev!r} err={probe_run.stderr[-200:]!r}")
         return dev if dev in ("mps", "cuda", "cpu") else "cpu"
@@ -271,24 +270,23 @@ def default_demucs_model():
 
 
 def ffmpeg_bin():
-    """选择 Manager 的共享 FFmpeg，缺失时使用应用原有来源。"""
-    shared = os.environ.get("SHADOW_RUNTIME_FFMPEG")
-    if shared and Path(shared).is_absolute() and Path(shared).is_file():
-        return shared
+    from mastering.ffmpeg_runtime import resolve_ffmpeg
+    bundled = []
     if sys.platform == "darwin" and getattr(sys, "frozen", False):
-        bundled = Path(sys._MEIPASS) / "bin" / "ffmpeg"
-        if bundled.is_file():
-            return str(bundled)
+        bundled.append(Path(sys._MEIPASS) / "bin" / "ffmpeg")
     if ASSETS is not None:
-        exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
-        cand = ASSETS / "ffmpeg" / "bin" / exe_name
-        if cand.exists():
-            return str(cand)
-    env = os.environ.get("SB_FFMPEG")
-    if env and Path(env).exists():
-        return env
-    which = shutil.which("ffmpeg")
-    return which if which else "ffmpeg"
+        bundled.append(ASSETS / "ffmpeg" / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"))
+    try:
+        return resolve_ffmpeg(*bundled)
+    except RuntimeError as exc:
+        raise PipelineError(str(exc)) from exc
+
+
+def _ffmpeg_env(env):
+    exe = ffmpeg_bin()
+    env["SB_FFMPEG"] = exe
+    env["PATH"] = str(Path(exe).parent) + os.pathsep + env.get("PATH", "")
+    return env
 
 
 GENRES = ["Pop", "EDM", "Rock", "Dance", "Hiphop", "Ambient", "Chillout", "Orchestral", "Speech", "Piano"]
@@ -318,9 +316,8 @@ def _write_pipeline_quality_report(input_wav, output_wav, **kwargs):
     request = {"input_wav": str(input_wav), "output_wav": str(output_wav), **kwargs}
     code = ("import json,sys; from audio_metrics import write_quality_report; "
             "print(json.dumps(write_quality_report(**json.load(sys.stdin))))")
-    result = subprocess.run([str(PYTHON), "-c", code], cwd=str(MASTERING_ROOT),
-                            input=json.dumps(request), capture_output=True, text=True,
-                            creationflags=_NO_WINDOW)
+    result = runtime_process.capture([str(PYTHON), "-c", code], cwd=str(MASTERING_ROOT),
+                                     input=json.dumps(request))
     if result.returncode != 0:
         raise PipelineError(f"质量报告生成失败: {result.stderr[-1000:]}")
     return json.loads(result.stdout)
@@ -337,73 +334,15 @@ def measure_audio_file(audio_path):
     code = ("import json,sys,soundfile as sf; from audio_metrics import _json_safe, measure_audio; "
             "samples, rate = sf.read(json.load(sys.stdin)['audio'], dtype='float32', always_2d=True); "
             "print(json.dumps(_json_safe(measure_audio(samples, int(rate))), ensure_ascii=False, allow_nan=False))")
-    result = subprocess.run([str(PYTHON), "-c", code], cwd=str(MASTERING_ROOT),
-                            input=json.dumps({"audio": resolved}), capture_output=True, text=True,
-                            encoding="utf-8", creationflags=_NO_WINDOW)
+    result = runtime_process.capture([str(PYTHON), "-c", code], cwd=str(MASTERING_ROOT),
+                                     input=json.dumps({"audio": resolved}))
     if result.returncode != 0:
         raise PipelineError(f"音频测量失败: {result.stderr[-1000:]}")
     return json.loads(result.stdout)
 
 
-# 活跃子进程注册表：窗口关闭 / 全局停止时兜底清树，防止后台残留继续跑
-_ACTIVE = set()
-_ACTIVE_LOCK = threading.Lock()
-
-
-def _kill_tree(proc):
-    """终止整棵进程树。proc.kill() 只杀直接子进程，demucs 的 DataLoader
-    worker 等孙进程会残留继续占用 CPU/GPU。Windows 用 taskkill /T 连根拔；
-    POSIX 下管线子进程以独立进程组启动（见 _run_stream 的 start_new_session），
-    killpg(pgid=pid) 一次带走整棵树。"""
-    if os.name == "nt":
-        try:
-            subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                capture_output=True, timeout=15, creationflags=_NO_WINDOW,
-            )
-        except Exception:
-            pass
-    else:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except Exception:
-            pass
-    for kill in (proc.kill, proc.wait):
-        try:
-            kill()
-        except Exception:
-            pass
-
-
 def terminate_all():
-    """杀掉所有仍活跃的管线子进程（UI 关闭时调用）。"""
-    with _ACTIVE_LOCK:
-        procs = list(_ACTIVE)
-    for p in procs:
-        _kill_tree(p)
-
-
-def _run(cmd, cwd, timeout=None, env=None):
-    """运行子进程并返回 stdout；非零退出码抛错。"""
-    if os.environ.get("SB_TRACE"):
-        print(f"[trace] _run: {' '.join(map(str, cmd[:6]))} (cwd={cwd})", flush=True)
-    if env is None:
-        env = os.environ.copy()
-    env = dict(env)
-    env.setdefault("PYTHONIOENCODING", "utf-8")
-    if _portable_macos_runtime():
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        env.pop("PYTHONHOME", None)
-    proc = subprocess.run(
-        cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout,
-        encoding="utf-8", errors="replace", creationflags=_NO_WINDOW,
-    )
-    if os.environ.get("SB_TRACE"):
-        print(f"[trace] _run done rc={proc.returncode}", flush=True)
-    if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout or "")[-800:]
-        raise PipelineError(f"命令失败（{proc.returncode}）: {' '.join(map(str, cmd[:3]))}…\n{tail}")
-    return proc.stdout
+    runtime_process.terminate_all()
 
 
 def _run_stream(cmd, cwd, env=None, on_progress=None, cancel=None):
@@ -413,7 +352,6 @@ def _run_stream(cmd, cwd, env=None, on_progress=None, cancel=None):
     （如 Soren 静默计算段）read1 会一直阻塞，取消永远得不到检查。
     on_progress(pct01) 只在进度前进时回调；返回捕获的全部输出文本。
     """
-    import queue as _queue
     import re as _re
     if env is None:
         env = os.environ.copy()
@@ -422,18 +360,11 @@ def _run_stream(cmd, cwd, env=None, on_progress=None, cancel=None):
     if _portable_macos_runtime():
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env.pop("PYTHONHOME", None)
-    proc = subprocess.Popen(
-        cmd, cwd=str(cwd), env=env,
-        creationflags=_NO_WINDOW,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        # POSIX 下让子进程自成进程组，取消/退出时 killpg 连孙进程一起清；
-        # Windows 上该参数被忽略，杀树走 taskkill /T。
-        start_new_session=(os.name != "nt"),
-    )
-    with _ACTIVE_LOCK:
-        _ACTIVE.add(proc)
-
-    q: "_queue.Queue" = _queue.Queue()
+    if cancel and cancel():
+        raise PipelineError("用户取消")
+    proc = runtime_process.spawn(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    q = queue.Queue()
 
     def _pump(stream, q):
         try:
@@ -447,18 +378,16 @@ def _run_stream(cmd, cwd, env=None, on_progress=None, cancel=None):
         finally:
             q.put(None)
 
-    threading.Thread(target=_pump, args=(proc.stdout, q), daemon=True).start()
-
     buf, tail = "", ""
     last_pct = -1.0
     try:
+        threading.Thread(target=_pump, args=(proc.stdout, q), daemon=True).start()
         while True:
             if cancel and cancel():
-                _kill_tree(proc)
                 raise PipelineError("用户取消")
             try:
                 chunk = q.get(timeout=0.2)
-            except _queue.Empty:
+            except queue.Empty:
                 continue
             if chunk is None:
                 break
@@ -476,10 +405,17 @@ def _run_stream(cmd, cwd, env=None, on_progress=None, cancel=None):
                     if pct > last_pct:
                         last_pct = pct
                         on_progress(pct / 100.0)
-        proc.wait()
+        while proc.poll() is None:
+            if cancel and cancel():
+                raise PipelineError("用户取消")
+            try:
+                proc.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                continue
     finally:
-        with _ACTIVE_LOCK:
-            _ACTIVE.discard(proc)
+        runtime_process.release(proc)
+        proc.stdout.close()
+    tail = (tail + "\n" + buf)[-4000:]
     if proc.returncode != 0:
         raise PipelineError(f"命令失败（{proc.returncode}）: {' '.join(map(str, cmd[:3]))}…\n{tail}")
     return buf
@@ -513,81 +449,92 @@ class _AudioWorker:
         if _portable_macos_runtime():
             env["PYTHONDONTWRITEBYTECODE"] = "1"
             env.pop("PYTHONHOME", None)
-        self._proc = subprocess.Popen(
+        self._proc = runtime_process.spawn(
             [PYTHON, "-u", "-m", "audio_worker"], cwd=str(MASTERING_ROOT), env=env,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            creationflags=_NO_WINDOW, start_new_session=(os.name != "nt"))
-        # Block until the worker announces `ready` (or dies).
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self._lines = queue.Queue()
+
+        def pump(stream, lines):
+            try:
+                for line in stream:
+                    lines.put(line)
+            finally:
+                lines.put(None)
+
+        threading.Thread(target=pump, args=(self._proc.stdout, self._lines), daemon=True).start()
+
+    def _discard(self):
+        proc, self._proc = self._proc, None
+        if proc is not None:
+            runtime_process.release(proc)
+            proc.stdin.close()
+            proc.stdout.close()
+
+    def stop(self):
+        with self._lock:
+            try:
+                if self._proc and self._proc.poll() is None:
+                    self._send({"op": "shutdown"})
+                    self._proc.wait(timeout=5)
+            except (WorkerUnavailable, subprocess.TimeoutExpired):
+                pass
+            finally:
+                self._discard()
+
+    def _send(self, request):
+        try:
+            self._proc.stdin.write((json.dumps(request) + "\n").encode("utf-8"))
+            self._proc.stdin.flush()
+        except OSError as exc:
+            raise WorkerUnavailable(str(exc)) from exc
+
+    def run(self, kind, target, argv, cwd, on_progress, cancel):
+        with self._lock:
+            try:
+                if self._proc is None or self._proc.poll() is not None:
+                    self._discard()
+                    self._spawn()
+                self._id += 1
+                self._send({"op": "run", "id": self._id, "kind": kind, "target": target,
+                            "argv": list(argv), "cwd": str(cwd) if cwd else None})
+                return self._receive(on_progress, cancel)
+            except BaseException:
+                # No unread response or retained model can leak into a subsequent job.
+                self._discard()
+                raise
+
+    def _receive(self, on_progress, cancel):
+        deadline = None
         while True:
-            line = self._proc.stdout.readline()
-            if not line:
-                raise WorkerUnavailable("worker failed to start")
+            if deadline is None and cancel and cancel():
+                self._send({"op": "cancel"})
+                deadline = time.monotonic() + 1
+            if deadline is not None and time.monotonic() >= deadline:
+                raise PipelineError("用户取消")
+            try:
+                line = self._lines.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if line is None:
+                if deadline is not None:
+                    raise PipelineError("用户取消")
+                raise WorkerUnavailable("worker exited")
             try:
                 frame = json.loads(line)
             except ValueError:
                 continue
-            if frame.get("type") == "ready":
-                return
-
-    def stop(self):
-        with self._lock:
-            if self._proc is None or self._proc.poll() is not None:
-                self._proc = None
-                return
-            try:
-                self._proc.stdin.write(b'{"op":"shutdown"}\n'); self._proc.stdin.flush()
-            except OSError:
-                pass
-            try:
-                self._proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                _kill_tree(self._proc)
-            self._proc = None
-
-    def run(self, kind, target, argv, cwd, on_progress, cancel):
-        with self._lock:
-            if self._proc is None or self._proc.poll() is not None:
-                self._spawn()
-            self._id += 1
-            jid = self._id
-            request = {"op": "run", "id": jid, "kind": kind, "target": target,
-                       "argv": list(argv), "cwd": str(cwd) if cwd else None}
-            try:
-                self._proc.stdin.write((json.dumps(request) + "\n").encode("utf-8"))
-                self._proc.stdin.flush()
-            except OSError as exc:
-                self._proc = None
-                raise WorkerUnavailable(str(exc))
-            cancelled = False
-            while True:
-                if cancel and cancel() and not cancelled:
-                    cancelled = True
-                    try:
-                        self._proc.stdin.write(b'{"op":"cancel"}\n'); self._proc.stdin.flush()
-                    except OSError:
-                        self._proc = None; raise WorkerUnavailable("worker gone during cancel")
-                line = self._proc.stdout.readline()
-                if not line:
-                    self._proc = None
-                    raise WorkerUnavailable("worker exited")
-                try:
-                    frame = json.loads(line)
-                except ValueError:
-                    continue
-                if frame.get("type") in ("ready", "bye", "pong"):
-                    continue
-                if frame.get("id") != jid:
-                    continue
-                kind_frame = frame.get("type")
-                if kind_frame == "progress":
-                    if on_progress:
-                        on_progress(frame["pct"] / 100.0)
-                elif kind_frame == "done":
-                    return frame.get("text", "")
-                elif kind_frame == "cancelled":
-                    raise PipelineError("用户取消")
-                elif kind_frame == "error":
-                    raise PipelineError("worker 阶段失败: %s" % frame.get("message", ""))
+            if not isinstance(frame, dict) or frame.get("id") != self._id:
+                continue
+            kind = frame.get("type")
+            if kind == "progress":
+                if on_progress and deadline is None:
+                    on_progress(frame["pct"] / 100.0)
+            elif deadline is not None or kind == "cancelled":
+                raise PipelineError("用户取消")
+            elif kind == "done":
+                return frame.get("text", "")
+            elif kind == "error":
+                raise PipelineError("worker 阶段失败: %s" % frame.get("message", ""))
 
 
 _worker_instance = None
@@ -659,7 +606,7 @@ AUDIO_FORMAT_VERSION = "f32-internal-1"
 DSP_ENGINE_VERSION = "dsp-v13-20261211"
 
 
-def ffmpeg_convert(src, dst, sr=44100, subtype="FLOAT"):
+def ffmpeg_convert(src, dst, sr=44100, subtype="FLOAT", cancel=None):
     """内部中转统一解码/重采样为 32-bit float WAV（浮点无量化损失）。
 
     生产链内部不再产生 PCM16 中间件；输出后校验采样率/声道/可读性，
@@ -668,13 +615,16 @@ def ffmpeg_convert(src, dst, sr=44100, subtype="FLOAT"):
     encoding = {"FLOAT": "pcm_f32le", "PCM_16": "pcm_s16le"}.get(subtype)
     if encoding is None:
         raise PipelineError(f"不支持的内部音频格式: {subtype!r}")
-    cmd = [ffmpeg_bin(), "-y", "-v", "quiet", "-i", str(src),
+    src, dst = Path(src).resolve(), Path(dst).resolve()
+    if src == dst or (dst.exists() and src.samefile(dst)):
+        raise PipelineError("音频转换不能覆盖源文件")
+    cmd = [ffmpeg_bin(), "-nostdin", "-y", "-v", "error", "-i", str(src),
            "-ar", str(sr), "-ac", "2", "-c:a", encoding, str(dst)]
-    _run(cmd, cwd=ROOT)
+    _run_stream(cmd, cwd=ROOT, cancel=cancel)
     try:
         import soundfile as sf
         info = sf.info(str(dst))
-        if info.samplerate != int(sr) or info.channels != 2:
+        if info.samplerate != int(sr) or info.channels != 2 or info.frames <= 0 or info.subtype != subtype:
             raise RuntimeError(
                 f"converted file mismatch: sr={info.samplerate} ch={info.channels}")
     except (ImportError, RuntimeError, OSError, ValueError) as exc:
@@ -737,7 +687,7 @@ def stage_lew(input_wav, out_wav, device="cuda", progress=None, quality=1, guida
     tmpdir = tempfile.mkdtemp(prefix="sb_lew_")
     try:
         tmp_44k = Path(tmpdir) / (input_wav.stem + "_44k_tmp.wav")
-        ffmpeg_convert(input_wav, tmp_44k)
+        ffmpeg_convert(input_wav, tmp_44k, cancel=cancel)
         chunk_s, overlap_s = QUALITY_CHUNKS.get(int(quality), (15.0, 2.0))
         cmd = [PYTHON, str(APOLLO_DIR / "lew_upscale.py"),
                "--in_wav", str(tmp_44k), "--out_wav", str(out_wav),
@@ -795,8 +745,10 @@ def stage_demucs(input_wav, out_dir, model="htdemucs", progress=None, cancel=Non
                str(out_dir.resolve()), model, device or ("cpu" if sys.platform == "darwin" else "auto")]
         if _portable_macos_runtime():
             cmd.append(str(torch_home / "hub" / "checkpoints"))
-    elif device in ("cpu", "cuda"):
-        cmd += ["-d", device]
+    else:
+        _ffmpeg_env(env)
+        if device in ("cpu", "cuda"):
+            cmd += ["-d", device]
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     # 流式解析 demucs 的 tqdm 百分比 → 真实阶段进度
     on_progress = ((lambda f: progress(f, "Demucs 六轨分离" if model == "htdemucs_6s" else "Demucs 四轨分离"))
@@ -811,7 +763,9 @@ def stage_demucs(input_wav, out_dir, model="htdemucs", progress=None, cancel=Non
         if progress:
             progress(0.0, "Demucs MPS 不支持此模型操作，改用 CPU")
         _tr("Demucs MPS unavailable or unsupported; retrying on CPU")
-        _run_stream([*cmd[:-1], "cpu"], out_dir, env=env, cancel=cancel, on_progress=on_progress)
+        cmd = cmd.copy()
+        cmd[7] = "cpu"  # optional checkpoint directory follows device
+        _run_stream(cmd, out_dir, env=env, cancel=cancel, on_progress=on_progress)
     if progress:
         progress(1.0, "分离完成")
 
@@ -1306,9 +1260,9 @@ def stage_mastering(input_wav, out_wav, loudness="normal", progress=None, cancel
         cmd += ["--reference", str(Path(reference).resolve()), "--strength", str(strength)]
         if match_source:
             cmd += ["--match-source", str(Path(match_source).resolve())]
-        env["PATH"] = str(Path(ffmpeg_bin()).parent) + os.pathsep + env.get("PATH", "")
+    if reference or loudness == "loud":
+        _ffmpeg_env(env)
     if loudness == "loud":
-        env["SB_FFMPEG"] = ffmpeg_bin()
         if section_source is not None:
             cmd += ["--section-source", str(Path(section_source).resolve())]
     if density != "off" and density_scope != "none" and drums_source is not None:
@@ -1536,13 +1490,33 @@ def _resolve_work_dir(output_dir: Path, work_dir) -> Path:
 def _versioned_output_path(output_dir: Path, stem: str) -> Path:
     """重复处理同名歌曲时自动让位：成品已存在 → 追加 _v2/_v3…，绝不静默覆盖。
     首次处理保持 _shadowbuster.wav 原名；质量报告与母带旁车跟随最终名。"""
-    base = Path(output_dir) / f"{stem}_shadowbuster.wav"
-    if not base.exists():
-        return base
-    version = 2
-    while (Path(output_dir) / f"{stem}_shadowbuster_v{version}.wav").exists():
+    version = 1
+    while True:
+        suffix = "" if version == 1 else f"_v{version}"
+        target = output_dir / f"{stem}_shadowbuster{suffix}.wav"
+        if not any(os.path.lexists(p) for p in
+                   (target, quality_report_path(target), _mastering_report_path(target))):
+            return target
         version += 1
-    return Path(output_dir) / f"{stem}_shadowbuster_v{version}.wav"
+
+
+def _publish_audio(mastered, output_dir, stem, cancel):
+    """Stage on the destination volume, then claim a free name without replacing a peer."""
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=".sb-export-") as directory:
+        staged = Path(directory) / "audio.wav"
+        shutil.copyfile(mastered, staged)
+        while True:
+            out_final = _versioned_output_path(output_dir, stem)
+            if cancel and cancel():
+                raise PipelineError("用户取消")
+            try:
+                if os.name == "nt":
+                    staged.rename(out_final)  # Windows rename refuses existing names.
+                else:
+                    os.link(staged, out_final)
+                return out_final
+            except FileExistsError:
+                continue
 
 
 def _stage_report_extra(report_path, stage):
@@ -1663,15 +1637,14 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
     高频降噪（opt-in），参数在进任何阶段前校验，且仅在 adaptive_all 时转发给
     声场重塑阶段——默认路径的子进程命令不变（DSP 代码变更仍按既有语义使
     缓存失效）。
-    demucs_model="htdemucs"（默认四轨，行为与旧版一致）；"htdemucs_6s" 为第 4 批次
-    opt-in 六轨：额外产出 guitar/piano，并把 other+piano 求和成"合成器/键盘层"
+    默认使用 htdemucs_6s，macOS 离线包使用四轨 htdemucs。六轨模型额外产出 guitar/piano，并把 other+piano 求和成"合成器/键盘层"
     （synth 组），路由两个默认中性的有界 delta-add 阶段（guitar → synth）。
     模型名进入 stem 产物目录与缓存身份；4 轨/6 轨产物不混用。缺源分轨由 DSP
     脚本透明降级并报告 unavailable。控制全零时阶段位级透传。
     母带统计旁车：引擎把 last_mastering_stats 写到母带输出旁的 <out>.mastering.json，
     与成品一起入阶段缓存（命中同样恢复）；处理成功后复制为输出目录的
     <最终wav>.mastering.json，并把目标/实测/达标状态写进既有进度日志。母带旁路或
-    引擎未产出统计时不生成旁车，且移除同名的过期旁车（绝不编造统计）。
+    引擎未产出统计时不生成旁车，若同名旁车已存在则另选版本。
     hygiene_low_cut_hz / hygiene_lowpass_hz：母带前卫生滤波（40Hz 低切 +
     20kHz 低通），在任何母带引擎之前执行，两条链路行为一致；0 = 关闭该路。
     母带旁路时不执行（保持全链路旁路逐字节透传）。默认值取 DEFAULTS。
@@ -1701,50 +1674,9 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    work = _resolve_work_dir(output_dir, work_dir)
-    work.mkdir(parents=True, exist_ok=True)
-
     bypass = set(bypass)
     if not bypass <= {"lew", "vocals", "bass", "drums", "reshape", "soren"}:
         raise PipelineError(f"未知 bypass 阶段: {sorted(bypass)}")
-
-    # ── macOS TCC 加固 ──
-    # 输入文件位于 Desktop/Downloads 等受保护目录时，拖放/文件对话框授予
-    # 父进程的访问权不传递给推理子进程（ffmpeg 等），子进程读取会以 EPERM
-    # 失败（现象：命令失败（1），Windows 上无此机制）。对策：父进程先把
-    # 输入复制到系统临时目录、工作目录也放临时目录（子进程只碰临时目录），
-    # 最终产物再由父进程写回输出目录（父进程持有对话框授予的访问权）。
-    neutralize_tcc = sys.platform == "darwin" and work_dir is None
-    if neutralize_tcc:
-        try:
-            tcc_tmp = Path(tempfile.mkdtemp(prefix="sb_tcc_"))
-            staged = tcc_tmp / input_wav.name
-            shutil.copy2(input_wav, staged)
-            input_wav = staged
-            work_dir = tcc_tmp
-        except OSError as exc:
-            raise PipelineError(
-                f"无法读取输入文件 {input_wav}：{exc}。请将文件移出"
-                "「桌面 / 下载」等受保护目录后重试，或在系统设置 → 隐私与"
-                "安全性 → 文件与文件夹中允许 ShadowBuster 访问。") from exc
-
-    stem = input_wav.stem
-    out_final = _versioned_output_path(output_dir, stem)
-    lew_out = work / f"{stem}_lew.wav"
-    stems_out = work / "stems"
-    bass_out = work / f"{stem}_bassmix.wav"
-    drum_out = work / f"{stem}_drummix.wav"
-    vocal_out = work / f"{stem}_vocalmix.wav"
-    hygiene_out = work / f"{stem}_premaster.wav"
-    shape_out = work / f"{stem}_shapemix.wav"
-    guitar_out = work / f"{stem}_guitarmix.wav"
-    synth_out = work / f"{stem}_synthmix.wav"
-    bass_report = work / "bass.json"
-    drums_report = work / "drums.json"
-    reshape_report = work / "reshape.json"
-    hygiene_report = work / "hygiene.json"
-    guitar_report = work / "guitar.json"
-    synth_report = work / "synth.json"
 
     def cb(i, offset=0.0, span=1.0):
         def inner(frac, label):
@@ -1871,11 +1803,43 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
                        ["input_wav", "reference", "upstream_delta_hash", "match_source", "section_source", "drums_source"],
                        report_suffix=MASTERING_REPORT_SUFFIX)
     run_convert = cached(ffmpeg_convert, "dst", ["src"])
+    convert_options = {"cancel": cancel} if cancel else {}
+
+    # work_dir is a parent, never a disposable tree. Each job owns only its child.
+    neutralize_tcc = sys.platform == "darwin" and work_dir is None
+    parent = None if neutralize_tcc else _resolve_work_dir(output_dir, work_dir)
+    if parent is not None:
+        parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="sb-job-", dir=parent))
+    source = input_wav
+    stem = source.stem
+    lew_out = work / f"{stem}_lew.wav"
+    stems_out = work / "stems"
+    bass_out = work / f"{stem}_bassmix.wav"
+    drum_out = work / f"{stem}_drummix.wav"
+    vocal_out = work / f"{stem}_vocalmix.wav"
+    hygiene_out = work / f"{stem}_premaster.wav"
+    shape_out = work / f"{stem}_shapemix.wav"
+    guitar_out = work / f"{stem}_guitarmix.wav"
+    synth_out = work / f"{stem}_synthmix.wav"
+    bass_report = work / "bass.json"
+    drums_report = work / "drums.json"
+    reshape_report = work / "reshape.json"
+    hygiene_report = work / "hygiene.json"
+    guitar_report = work / "guitar.json"
+    synth_report = work / "synth.json"
 
     mastered = work / "mastered.wav"
     mastering_stats = None
     stage_extras = {}   # 本次运行 bass/drums/reshape/guitar/piano 诊断 extras（旁路阶段绝不收集）
     try:
+        if cancel and cancel():
+            raise PipelineError("用户取消")
+        if neutralize_tcc:
+            # Only the GUI parent can access the user-selected file on macOS.
+            input_wav = work / "source" / source.name
+            input_wav.parent.mkdir()
+            shutil.copyfile(source, input_wav)
         prepared = None
         if demucs_model == "htdemucs_6s" and not bypass >= {"bass", "drums", "reshape", "vocals"}:
             prepared = prepared_audio.endpoints(sys.modules[__name__], input_wav, work/'prepared',
@@ -1897,7 +1861,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
                         bypass >= {"bass", "drums", "reshape", "vocals", "soren"}:
                     lew_src = input_wav
                 else:
-                    run_convert(input_wav, lew_out)
+                    run_convert(input_wav, lew_out, **convert_options)
                     lew_src = lew_out
                 if progress:
                     cb(0)(1.0, "高频旁路")
@@ -2028,7 +1992,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
                     original_mix = work / "original_reference.wav"
                     original_stems = work / "original_reference_stems"
                     # HTDemucs preserves sample origin; DSP rejects frame/rate mismatch.
-                    run_convert(input_wav, original_mix, sr=44100)
+                    run_convert(input_wav, original_mix, sr=44100, **convert_options)
                     run_demucs(original_mix, original_stems, model=demucs_model,
                                cancel=cancel, device=device)
                     original_vocals = original_stems / demucs_model / original_mix.stem / "vocals.wav"
@@ -2101,14 +2065,11 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
             _emit_mastering_log(cb(5), mastered)
         if "soren" not in bypass:
             mastering_stats = read_mastering_stats(mastered)
-        shutil.copyfile(mastered, out_final)
-        # 最终统计旁车：只有真实统计才复制；本次无统计（母带旁路、兼容替身）
-        # 时移除同名旧旁车，避免旧渲染的指标被误当作本次成品的数据。
-        final_report = _mastering_report_path(out_final)
-        if _mastering_report_path(mastered).is_file():
-            shutil.copyfile(_mastering_report_path(mastered), final_report)
-        else:
-            final_report.unlink(missing_ok=True)
+        out_final = _publish_audio(mastered, output_dir, stem, cancel)
+        stats_path = _mastering_report_path(mastered)
+        if stats_path.is_file():
+            with stats_path.open("rb") as src, _mastering_report_path(out_final).open("xb") as dst:
+                shutil.copyfileobj(src, dst)
         quality_params = {
             "genre": genre, "loudness": loudness, "density": density, "eq_profile": eq_profile,
             "density_scope": density_scope,
@@ -2132,7 +2093,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
             import soundfile as _sf
             quality_params["output_subtype"] = _sf.info(str(out_final)).subtype
             quality_report = _write_pipeline_quality_report(
-                input_wav, out_final, params=quality_params,
+                source, out_final, params=quality_params, exclusive=True,
                 mastering_stats=mastering_stats,
                 stage_reports=stage_extras or None)
         except Exception as exc:
@@ -2141,10 +2102,13 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
         if progress and quality_report:
             summary = quality_summary(quality_report) or {}
             progress(5, 1.0, f"质量检查（{summary.get('overall', 'unknown')}）")
-    except PipelineError:
-        raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        if parent is not None and work_dir is None:
+            try:
+                parent.rmdir()  # Only when empty, never delete another job or existing files.
+            except OSError:
+                pass
 
     return str(out_final)
 

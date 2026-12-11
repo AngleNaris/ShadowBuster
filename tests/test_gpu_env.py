@@ -54,7 +54,7 @@ class RuntimeValidationTests(GpuEnvTestCase):
         py = Path(self._tmp.name) / "python.exe"
         py.write_bytes(b"py")
         failed = mock.Mock(returncode=1, stdout="", stderr="No module named numpy")
-        with mock.patch("gpu_env.subprocess.run", return_value=failed) as run:
+        with mock.patch("gpu_env.runtime_process.capture", return_value=failed) as run:
             with self.assertRaisesRegex(ValueError, "No module named numpy"):
                 ge.validate_runtime(py, required=("numpy",))
         run.assert_called_once()
@@ -64,7 +64,7 @@ class RuntimeValidationTests(GpuEnvTestCase):
         py.write_bytes(b"py")
         passed = mock.Mock(returncode=0, stdout="runtime imports OK 2.5.2\n", stderr="")
         module_path = Path(self._tmp.name) / "Apollo"
-        with mock.patch("gpu_env.subprocess.run", return_value=passed) as run:
+        with mock.patch("gpu_env.runtime_process.capture", return_value=passed) as run:
             ge.validate_runtime(py, required=("numpy",), module_paths=(module_path,))
         self.assertEqual(run.call_args.kwargs["env"]["PYTHONPATH"], str(module_path))
 

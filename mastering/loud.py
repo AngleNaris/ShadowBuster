@@ -3,7 +3,6 @@
 """
 import importlib.util
 import math
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,6 +15,7 @@ import soundfile as sf
 from audio_metrics import _block_loudness, integrated_lufs, oversampling_filter
 from . import (ENGINE_VERSION, LOUDNESS_TARGETS, LOUDNESS_TARGET_RANGE,
                LOUD_TRUE_PEAK_CEILING_DB, TRUE_PEAK_CEILING_DB)
+from .ffmpeg_runtime import resolve_ffmpeg
 from .finalizer import OVERSAMPLING, soft_clip_peaks, true_peak_db
 
 FIT_TARGET_LUFS = LOUDNESS_TARGET_RANGE[0] + .06
@@ -117,7 +117,7 @@ def zl_limiter_available():
 
 def _ffmpeg(args):
     return subprocess.run(
-        [os.environ.get("SB_FFMPEG") or "ffmpeg", "-hide_banner", "-nostats", *args],
+        [resolve_ffmpeg(), "-hide_banner", "-nostats", *args],
         capture_output=True, check=True, creationflags=_NO_WINDOW,
     )
 

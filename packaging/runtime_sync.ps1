@@ -97,13 +97,8 @@ $venvPy   = if ($env:SB_PYTHON) {
 } else {
     Join-Path $root "packaging\stage\runtime_gpu\env\python.exe"
 }
-$ffmpeg   = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
-if ($ffmpeg) {
-    $ffmpegItem = Get-Item -LiteralPath $ffmpeg -Force
-    if ($ffmpegItem.LinkType -and $ffmpegItem.Target) {
-        $ffmpeg = [string](@($ffmpegItem.Target)[0])
-    }
-}
+$ffmpeg = & $venvPy "$root\mastering\ffmpeg_runtime.py"
+if ($LASTEXITCODE -ne 0 -or -not $ffmpeg) { throw "未找到支持母带分析的 FFmpeg，请检查 SB_FFMPEG 和 PATH" }
 
 function Assert-NonEmptyFile([string]$Path, [string]$Label) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
@@ -199,7 +194,7 @@ Copy-Item "$srcSoren\test_model.py" "$stage\Soren_src\" -ErrorAction Stop
 Copy-Item "$srcSoren\model", "$srcSoren\profiles", "$srcSoren\secured_genres" "$stage\Soren_src\" -Recurse -ErrorAction SilentlyContinue
 
 Write-Host "[3/5] 拷贝 ffmpeg ..."
-if ($ffmpeg) { Copy-Item $ffmpeg "$stage\ffmpeg\bin\" -ErrorAction SilentlyContinue }
+Copy-Item -LiteralPath $ffmpeg -Destination "$stage\ffmpeg\bin\ffmpeg.exe" -ErrorAction Stop
 
 Write-Host "[4/5] 装配便携 Python + $flavorLabel torch（下载约 3GB，耐心等）..."
 Copy-Item $srcPy "$stage\env" -Recurse

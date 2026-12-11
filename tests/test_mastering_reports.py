@@ -4,7 +4,7 @@
   1. stage_soren 原样透传引擎旁车统计（返回 dict）；引擎没产出统计时返回
      None，绝不编造；
   2. run_pipeline 把统计复制为 <最终wav>.mastering.json；缓存命中（引擎未跑）
-     同样恢复并复制；母带旁路时移除同名过期旁车；
+     同样恢复并复制；母带旁路时避开已有旁车；
   3. 统计里的 NaN 原样保留（不丢弃、不因 NaN 失败）；
   4. 当前实际引擎源码内容参与缓存身份：算法修改使母带缓存自动失效；
   5. GUI 既有进度日志通道展示 target / actual / target_status。
@@ -142,8 +142,9 @@ def test_bypassed_master_leaves_no_stale_report(tmp_path, monkeypatch):
     stale.write_text('{"target_lufs": -99.0}', encoding="utf-8")
     backend.run_pipeline(src, out_dir, cache_enabled=False,
                          bypass=["lew", "bass", "drums", "reshape", "vocals", "soren"])
-    assert not stale.exists()                        # 无统计 → 过期旁车移除，不伪造
-    final = out_dir / "song_shadowbuster.wav"
+    assert stale.read_text(encoding="utf-8") == '{"target_lufs": -99.0}'
+    final = out_dir / "song_shadowbuster_v2.wav"
+    assert not backend._mastering_report_path(final).exists()
     assert final.read_bytes() == src.read_bytes()    # 全旁路逐字节透传不变
 
 

@@ -103,7 +103,7 @@ def main(argv=None):
     parser.add_argument('-o', '--output', required=True, help='Output directory')
     parser.add_argument('--result-json', type=Path, help='New JSON result file (recommended for windowed EXE)')
     parser.add_argument('--preset-slot',type=int,choices=range(1,10), help='Use a saved workbench panel slot; explicit processing options override its mapped values')
-    parser.add_argument('--overwrite', action='store_true')
+    parser.add_argument('--overwrite', action='store_true', help='Allow existing outputs and save a new numbered version')
     # 处理默认值来自 backend.DEFAULTS 单一来源（ENG-01）：CLI 与 GUI/后端
     # 解析结果一致，改动默认值只动一处。
     d = backend.DEFAULTS
@@ -158,7 +158,7 @@ def main(argv=None):
                         help='adaptive_all noise band upper edge (Hz)')
     parser.add_argument('--noise-max-attenuation-db', type=bounded(0, 6), default=6.0,
                         help='adaptive_all maximum attenuation cap (dB)')
-    parser.add_argument('--demucs-model', choices=['htdemucs', 'htdemucs_6s'], default=None,
+    parser.add_argument('--demucs-model', choices=['htdemucs', 'htdemucs_6s'], default=backend.default_demucs_model(),
                         help='Separation model: htdemucs=legacy 4-stem ('
                              'macOS offline default); htdemucs_6s=six-stem that also outputs '
                              'guitar/piano, routes a guitar enhancer and a synth group '
@@ -215,6 +215,16 @@ def main(argv=None):
         report = {'version': backend.APP_VERSION, 'status': 'error', 'outputs': [], 'error': None}
         code = 1
         try:
+            inputs = [Path(p).resolve() for p in opts.input]
+            targets = [Path(opts.output).resolve() / (p.stem + '_shadowbuster.wav') for p in inputs]
+            if opts.result_json:
+                protected = inputs + targets + [backend.quality_report_path(p) for p in targets]
+                protected += [backend._mastering_report_path(p) for p in targets]
+                if opts.reference:
+                    protected.append(Path(opts.reference).resolve())
+                if opts.result_json.resolve() in protected:
+                    opts.result_json = None  # Never write the error report over an audio path.
+                    raise ValueError('Result JSON must be separate from audio and sidecar paths')
             # 自适应降噪为 opt-in：显式给的无效频带在任何处理开始前拒绝。
             if opts.noise_mode == 'adaptive_all' and \
                     not opts.noise_low_hz < opts.noise_high_hz:
@@ -222,8 +232,6 @@ def main(argv=None):
                                  f'(got {opts.noise_low_hz:g} >= {opts.noise_high_hz:g})')
             if opts.result_json and opts.result_json.exists():
                 raise ValueError('Result JSON already exists; choose a new path')
-            inputs = [Path(p).resolve() for p in opts.input]
-            targets = [Path(opts.output).resolve() / (p.stem + '_shadowbuster.wav') for p in inputs]
             if len(set(str(p).casefold() for p in targets)) != len(targets):
                 raise ValueError('Inputs would produce duplicate output names')
             if any(not p.is_file() for p in inputs):
@@ -232,8 +240,6 @@ def main(argv=None):
                 raise ValueError('Output must not replace an input file')
             if not opts.overwrite and any(p.exists() for p in targets):
                 raise ValueError('Output already exists; use --overwrite explicitly')
-            if opts.result_json and opts.result_json.resolve() in inputs + targets:
-                raise ValueError('Result JSON must be separate from audio paths')
             kwargs = vars(opts).copy()
             for key in ('cli','input','output','result_json','overwrite','cpu'):
                 kwargs.pop(key)

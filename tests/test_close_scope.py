@@ -23,6 +23,8 @@ def run_close_event(monkeypatch, other_windows):
     real_close = main.StudioWindow.closeEvent   # 先取真实函数再打补丁
     bridge = SimpleNamespace(cancel=lambda: bridge.__setattr__("cancelled", True))
     bridge.cancelled = False
+    bridge.gpu_cancelled = False
+    bridge.cancelGpuInstall = lambda: setattr(bridge, "gpu_cancelled", True)
     terminated = {"v": False}
     fake_self = SimpleNamespace(
         size=lambda: QSize(1000, 860),
@@ -40,6 +42,7 @@ def run_close_event(monkeypatch, other_windows):
                         lambda: terminated.__setitem__("v", True))
 
     real_close(fake_self, event)
+    assert bridge.gpu_cancelled == bridge.cancelled
     return bridge, terminated["v"]
 
 

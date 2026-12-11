@@ -8,6 +8,8 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 
+from .ffmpeg_runtime import resolve_ffmpeg
+
 MATCHERING_VERSION = "2.0.6"
 SR = 44100
 
@@ -25,7 +27,7 @@ def load_audio(path, temp_dir, name):
     except sf.LibsndfileError:
         # Preserve the real sample rate and float precision at the decode boundary.
         decoded = Path(temp_dir) / (name + "_decoded.wav")
-        subprocess.run(["ffmpeg", "-nostdin", "-y", "-i", str(path),
+        subprocess.run([resolve_ffmpeg(), "-nostdin", "-y", "-i", str(path),
                         "-c:a", "pcm_f32le", str(decoded)],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         data, sr = sf.read(decoded, dtype="float64", always_2d=True)

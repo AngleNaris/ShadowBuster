@@ -100,3 +100,19 @@ def test_worker_cooperative_cancel(worker_env, tmp_path, monkeypatch):
     with pytest.raises(backend.PipelineError, match='用户取消'):
         backend.stream_or_worker([backend.PYTHON, str(script)], backend.MASTERING_ROOT,
                                  on_progress=on_progress, cancel=cancel)
+
+
+def test_silent_worker_cancellation_allows_restart(worker_env, tmp_path, monkeypatch):
+    import time
+    import runtime_process
+    monkeypatch.setenv('SB_WORKER', '1')
+    marker = tmp_path / 'started'
+    job = _write_script(tmp_path, 'silent.py',
+        'import time\nopen(%r, "w").close()\ntime.sleep(30)\n' % str(marker))
+    started = time.monotonic()
+    with pytest.raises(backend.PipelineError, match='用户取消'):
+        backend.stream_or_worker([backend.PYTHON, str(job)], backend.MASTERING_ROOT, cancel=marker.exists)
+    assert time.monotonic() - started < 15
+    assert not runtime_process._ACTIVE
+    good = _write_script(tmp_path, 'ok.py', 'print("ready again")\n')
+    assert "ready again" in backend.stream_or_worker([backend.PYTHON, str(good)], backend.MASTERING_ROOT)

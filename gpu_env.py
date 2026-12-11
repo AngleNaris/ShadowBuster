@@ -25,6 +25,8 @@ import sys
 import time
 from pathlib import Path
 
+import runtime_process
+
 REPO = "AngleNaris/ShadowBuster"
 PART_NAME_RE = re.compile(r"^gpu-env-[\w.-]+\.part\d{1,2}of\d{1,2}$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
@@ -68,12 +70,7 @@ def validate_runtime(
     else:
         env.pop("PYTHONPATH", None)
     env["PYTHONNOUSERSITE"] = "1"
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.run(
-        [str(python_path), "-c", code],
-        capture_output=True, text=True, timeout=timeout,
-        creationflags=creationflags, env=env,
-    )
+    proc = runtime_process.capture([str(python_path), "-c", code], timeout=timeout, env=env)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[-800:]
         raise ValueError(f"运行时依赖验证失败(exit={proc.returncode}): {detail}")
@@ -481,6 +478,7 @@ def revalidate_existing(
     torch_version=None,
     torchaudio_version=None,
     timeout=180,
+    cancel=None,
 ):
     """为旧版完整 GPU 环境补写当前 marker；失败则返回 None，不改动环境。"""
     current = installed_info(expected_version=version, expected_sha256=sha256)
@@ -499,6 +497,8 @@ def revalidate_existing(
             torchaudio_version=torchaudio_version,
         )
         assert_runtime_files(python)
+        if cancel and cancel():
+            raise DownloadCancelled()
         _write_marker({
             "version": str(version),
             "sha256": str(sha256).lower(),
@@ -519,6 +519,7 @@ def migrate_legacy_runtime(
     torch_version=None,
     torchaudio_version=None,
     timeout=180,
+    cancel=None,
 ):
     """把旧安装目录中的完整 GPU env 迁移到用户目录，失败不改动源环境。"""
     source = Path(source_env)
@@ -528,7 +529,7 @@ def migrate_legacy_runtime(
             return revalidate_existing(
                 version, sha256, required=required, module_paths=module_paths,
                 torch_version=torch_version, torchaudio_version=torchaudio_version,
-                timeout=timeout,
+                timeout=timeout, cancel=cancel,
             )
     except OSError:
         pass
@@ -549,7 +550,12 @@ def migrate_legacy_runtime(
         staging = runner_dir() / ".legacy-staging"
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
+        if cancel and cancel():
+            raise DownloadCancelled()
         shutil.copytree(source, staging)
+        if cancel and cancel():
+            shutil.rmtree(staging, ignore_errors=True)
+            raise DownloadCancelled()
         return swap_env(staging, version, sha256, runtime_validated=True) and installed_info(
             expected_version=version, expected_sha256=sha256
         )
@@ -627,6 +633,8 @@ def recover_extracted_runtime(manifest, *, cancel=lambda: False):
             validate_runtime(candidate / "python.exe", torch_version="2.7.1+cu128",
                              torchaudio_version="2.7.1+cu128")
             assert_runtime_files(candidate / "python.exe")
+            if cancel():
+                raise DownloadCancelled()
             swap_env(candidate, manifest["version"], manifest["sha256"], runtime_validated=True)
             return installed_info(expected_version=manifest["version"], expected_sha256=manifest["sha256"])
     return None

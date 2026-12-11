@@ -29,3 +29,7 @@ assert.equal(c.GpuState.checking,false);
 assert.equal(c.gpuDlBtn.disabled,false);
 assert.equal(c.gpuDlBtn.hidden,false);
 console.log('GPU UI busy, completion, download preservation and error recovery passed');
+
+c = setup();
+c.onGpuStatus(JSON.stringify({type:'busy',op:'check'}));
+assert.equal(c.GpuState.checking,false,'another operation blocked the check, settings can retry');

@@ -76,9 +76,12 @@ def map_ui_params(params, six_stem_available=None):
     bass_auto_clarity = True if bass_auto_clarity is None else bool(bass_auto_clarity)
 
     # 吉他推子（0–1，0=中性）：更清楚（presence）+ 少浑浊（mud）+ 少毛刺
-    # （harsh）+ 电平小幅跟随；全档位固定六轨分离。
-    demucs_model = "htdemucs_6s"
+    # （harsh）+ 电平小幅跟随。离线四轨运行时没有独立吉他轨。
+    demucs_model = backend.default_demucs_model()
     notices = []
+    if demucs_model == "htdemucs" and guitar > 0:
+        notices.append("当前四轨模型不支持独立吉他增强")
+        guitar = 0
 
     mapping = {
         "noise_mode": noise_mode,

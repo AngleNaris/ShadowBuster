@@ -276,6 +276,8 @@ class Bridge(QObject):
         self._gpu_lock = threading.Lock()
         self._preview_thread = None
         self._wave_generation = 0
+        self._draft_lock = threading.Lock()
+        self._draft_request = None
         self._draft_session = None
         self._draft_sessions = {}
         self._draft_session_id = None
@@ -285,6 +287,21 @@ class Bridge(QObject):
         # 缓存操作与批处理启动共用一把非阻塞闸门：任一方持有时另一方直接拒绝，
         # 避免清空/改容量与开始处理之间出现竞态（闸门本身不做长任务持有）。
         self._cache_gate = threading.Lock()
+
+    def wait_for_cleanup(self):
+        """After the event loop exits, let job finally blocks clean their own workspaces."""
+        import time
+        deadline = time.monotonic() + 3
+        for thread in (self._thread, self._preview_thread, self._gpu_thread):
+            if thread and thread.is_alive():
+                thread.join(max(0, deadline - time.monotonic()))
+        with self._draft_lock:
+            sessions = [entry[1] for entry in self._draft_sessions.values()]
+            self._draft_sessions.clear()
+            self._draft_session = None
+        for session in sessions:
+            if session.background and session.background.is_alive():
+                session.background.join(max(0, deadline - time.monotonic()))
 
     # ── JS 可调用的方法 ──
     @Slot(str)
@@ -451,7 +468,8 @@ class Bridge(QObject):
         except Exception:
             self._gpu_thread = None
             self._gpu_lock.release()
-            raise
+            self._gpu_emit({"type": "error", "msg": "GPU 安装任务启动失败"})
+            return False
         return True
 
     @Slot()
@@ -505,14 +523,14 @@ class Bridge(QObject):
                 installed = ge.revalidate_existing(
                     m["version"], m["sha256"], module_paths=module_paths,
                     torch_version=expected_torch,
-                    torchaudio_version=expected_torchaudio,
+                    torchaudio_version=expected_torchaudio, cancel=cancel.is_set,
                 )
             if installed is None:
                 installed = ge.migrate_legacy_runtime(
                     backend.ROOT / "runtime" / "env", m["version"], m["sha256"],
                     module_paths=module_paths,
                     torch_version=expected_torch,
-                    torchaudio_version=expected_torchaudio,
+                    torchaudio_version=expected_torchaudio, cancel=cancel.is_set,
                 )
             if installed is None:
                 installed = ge.recover_extracted_runtime(m, cancel=lambda: cancel.is_set())
@@ -590,6 +608,8 @@ class Bridge(QObject):
                 torch_version=expected_torch,
                 torchaudio_version=expected_torchaudio,
             )
+            if cancel.is_set():
+                raise ge.DownloadCancelled()
             ge.assert_runtime_files(staging / "python.exe")
             swap_started = True
             ge.swap_env(staging, m["version"], m["sha256"], runtime_validated=True)
@@ -776,27 +796,25 @@ class Bridge(QObject):
         backend._tr(f"process: slot invoked params_keys={list((params or {}).keys())} type={type(params).__name__}")
         if self._thread and self._thread.is_alive():
             return False
-        if self._gpu_lock.locked():
-            self._gpu_emit({"type": "busy", "op": "process"})
-            return False
         if not self._cache_gate.acquire(blocking=False):
-            # 缓存清空 / 改容量进行中：拒绝启动，避免与缓存删除竞态
             self._cache_emit({"type": "busy", "op": "process"})
             return False
-        self._cancel_flag.clear()
-        p = dict(params or {})
-        self._gpu_lock.acquire()
-        self._thread = threading.Thread(
-            target=self._run_batch, args=(p,), daemon=True)
         try:
+            if not self._gpu_lock.acquire(blocking=False):
+                self._gpu_emit({"type": "busy", "op": "process"})
+                return False
+            self._cancel_flag = threading.Event()
+            self._thread = threading.Thread(
+                target=self._run_batch, args=(dict(params or {}),), daemon=True)
             self._thread.start()
-        except Exception:
+            return True
+        except Exception as exc:
             self._thread = None
             self._gpu_lock.release()
+            backend._tr(f"batch start failed: {exc!r}")
+            return False
+        finally:
             self._cache_gate.release()
-            raise
-        self._cache_gate.release()
-        return True
 
     @Slot()
     def cancel(self):
@@ -869,13 +887,15 @@ class Bridge(QObject):
     @Slot(str, 'QVariantMap', int, result=str)
     def draftLookup(self, path, params, request_id):
         import json
-        entry = self._draft_sessions.get(str(Path(path).resolve()))
-        try:
-            if not entry or entry[0] != self._draft_cache_key(path, params):
+        with self._draft_lock:
+            self._draft_request = request_id
+            entry = self._draft_sessions.get(str(Path(path).resolve()))
+            try:
+                if not entry or getattr(entry[1], "failed", False) or entry[0] != self._draft_cache_key(path, params):
+                    return 'null'
+            except OSError:
                 return 'null'
-        except OSError:
-            return 'null'
-        self._draft_session, self._draft_session_id = entry[1], request_id
+            self._draft_session, self._draft_session_id = entry[1], request_id
         return json.dumps({**entry[2], 'id': request_id, 'restored': True}, ensure_ascii=False)
 
     @Slot(str, float, float, "QVariantMap", int)
@@ -889,7 +909,9 @@ class Bridge(QObject):
         if not available:
             self.draftFailed.emit(json.dumps({'id': request_id, 'error': '处理资源正在使用，请稍后准备草稿'}))
             return
-        self._cancel_flag.clear()
+        self._cancel_flag = threading.Event()
+        with self._draft_lock:
+            self._draft_request = request_id
         try:
             self._preview_thread = threading.Thread(target=self._draft_worker,
                 args=(path, start, end, dict(params), request_id), daemon=True)
@@ -900,7 +922,6 @@ class Bridge(QObject):
 
     def _draft_worker(self, path, start, end, params, request_id):
         import json
-        import draft_preview
         released = threading.Event()
         def gpu_release():
             if not released.is_set():
@@ -908,6 +929,7 @@ class Bridge(QObject):
                 self._gpu_lock.release()
         session = None
         try:
+            import draft_preview
             cache_key = self._draft_cache_key(path, params)
             session = draft_preview.Session()
             kwargs, notices = collect_pipeline_kwargs(params)
@@ -916,11 +938,13 @@ class Bridge(QObject):
             result = draft_preview.prepare(backend, path, start, end, kwargs,
                                            progress=progress, cancel=self._cancel_flag.is_set,
                                            session=session, gpu_release=gpu_release)
-            self._draft_session = session
-            self._draft_session_id = request_id
             result['id'] = request_id
             result['notices'] += notices
-            self._draft_sessions[str(Path(path).resolve())] = (cache_key, session, dict(result))
+            with self._draft_lock:
+                self._draft_sessions[str(Path(path).resolve())] = (cache_key, session, dict(result))
+                if self._draft_request != request_id:
+                    return
+                self._draft_session, self._draft_session_id = session, request_id
             self.draftReady.emit(json.dumps(result, ensure_ascii=False))
         except Exception as exc:
             self.draftFailed.emit(json.dumps({'id':request_id, 'error':str(exc)}, ensure_ascii=False))
@@ -932,12 +956,13 @@ class Bridge(QObject):
 
     @Slot(int, int, int)
     def draftReadChunk(self, session_id, index, generation):
-        session = self._draft_session
+        with self._draft_lock:
+            session = self._draft_session if session_id == self._draft_session_id else None
         def read():
             import json
             result = {'session': session_id, 'generation': generation, 'index': index}
             try:
-                if session is None or session_id != self._draft_session_id:
+                if session is None:
                     raise ValueError('试听缓存已切换，请重新准备')
                 result.update(session.chunk(index))
             except Exception as exc:
@@ -984,9 +1009,6 @@ class Bridge(QObject):
         请求进入队列由单工作线程依次消化：快速连点/多版本并发请求不丢失。
         队列与回传一律保留前端原始请求串（不做 Path 规范化），保证
         前端按 path 路由时键值完全一致。"""
-        if not Path(path).is_file():
-            self.previewFailed.emit("文件不存在，无法读取频谱")
-            return
         with self._spec_lock:
             if path not in self._spec_queue:
                 self._spec_queue.append(path)
@@ -999,6 +1021,7 @@ class Bridge(QObject):
         while True:
             with self._spec_lock:
                 if not self._spec_queue:
+                    self._spec_thread = None
                     return
                 path = self._spec_queue.pop(0)
             try:
@@ -1007,7 +1030,7 @@ class Bridge(QObject):
                 self.previewOutputPeaks.emit(_json.dumps(payload, ensure_ascii=False))
             except Exception as exc:
                 backend._tr(f"spec load failed for {path!r}: {exc!r}")
-                self.previewFailed.emit(f"读取频谱失败: {exc}")
+                self.previewOutputPeaks.emit(_json.dumps({"path": path, "error": str(exc)}, ensure_ascii=False))
 
     @Slot(str, float, float, "QVariantMap")
     def previewRender(self, path, start, end, params):
@@ -1020,15 +1043,24 @@ class Bridge(QObject):
         if not p.is_file() or not (0.0 <= start < end):
             self.previewFailed.emit("预览参数无效")
             return
-        self._cancel_flag.clear()
-        if not self._gpu_lock.acquire(blocking=False):
-            self.previewFailed.emit("处理资源被占用，请稍后再试")
+        if not self._cache_gate.acquire(blocking=False):
+            self.previewFailed.emit("缓存正在维护，请稍后再试")
             return
-        self._preview_thread = threading.Thread(
-            target=self._preview_render_worker,
-            args=(str(p), float(start), float(end), dict(params or {})),
-            daemon=True)
-        self._preview_thread.start()
+        try:
+            if not self._gpu_lock.acquire(blocking=False):
+                self.previewFailed.emit("处理资源被占用，请稍后再试")
+                return
+            self._cancel_flag = threading.Event()
+            self._preview_thread = threading.Thread(
+                target=self._preview_render_worker,
+                args=(str(p), float(start), float(end), dict(params or {})),
+                daemon=True)
+            self._preview_thread.start()
+        except Exception as exc:
+            self._gpu_lock.release()
+            self.previewFailed.emit(f"预览启动失败: {exc}")
+        finally:
+            self._cache_gate.release()
 
     def _preview_cache_key(self, path, start, end, params):
         """预览缓存键：文件身份（路径/大小/mtime）+ 片段 + 参数 + 引擎版本。
@@ -1103,6 +1135,7 @@ class Bridge(QObject):
                 self.previewProgress.emit(min(1.0, (stage_i + max(0.0, min(1.0, frac))) / 6.0))
                 self.stageChanged.emit(stage_i, max(0.0, min(1.0, frac)), label)
 
+            kwargs["cancel"] = self._cancel_flag.is_set
             kwargs["progress"] = progress
             result = backend.run_pipeline(seg, base / "out", **kwargs)
             report = backend.read_quality_report(result)
@@ -1339,6 +1372,7 @@ class StudioWindow(QMainWindow):
                   if isinstance(w, StudioWindow) and w is not self]
         if not any(o.isVisible() for o in others):
             self.bridge.cancel()
+            self.bridge.cancelGpuInstall()
             backend.terminate_all()   # 兜底：杀掉仍在跑的推理子进程树
         event.accept()
 
@@ -1460,8 +1494,12 @@ def main():
     apply_custom_dock_icon(win)
     server.newConnection.connect(
         lambda: _activate_existing_window(server, win))
+    app.aboutToQuit.connect(win.bridge.cancel)
+    app.aboutToQuit.connect(win.bridge.cancelGpuInstall)
+    app.aboutToQuit.connect(backend.terminate_all)
     ret = app.exec()
     server.close()
+    win.bridge.wait_for_cleanup()
     return ret
 
 

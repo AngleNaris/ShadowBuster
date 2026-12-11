@@ -177,4 +177,4 @@ def test_asset_versions_bumped_for_cache_busting():
     #   队列悬停浮现（MIN-7）、无圆角推子帽（RAD-4）、统一 Escape/焦点流与持久化修复。
     assert 'style.css?v=102' in HTML
     assert 'draft_audio.js?v=10' in HTML
-    assert 'app.js?v=102' in HTML
+    assert 'app.js?v=103' in HTML

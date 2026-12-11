@@ -480,7 +480,7 @@ def _audio_format(path: str | Path) -> dict[str, Any] | None:
 
 
 def write_quality_report(input_wav: str | Path, output_wav: str | Path,
-                         *, params: Mapping[str, Any] | None = None,
+                         *, exclusive: bool = False, params: Mapping[str, Any] | None = None,
                          mastering_stats: Mapping[str, Any] | None = None,
                          stage_reports: Mapping[str, Any] | None = None) -> dict[str, Any]:
     source, source_sr = sf.read(str(input_wav), dtype="float64", always_2d=True)
@@ -518,7 +518,12 @@ def write_quality_report(input_wav: str | Path, output_wav: str | Path,
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(_json_safe(report), stream, ensure_ascii=False, indent=2, allow_nan=False)
             stream.write("\n")
-        os.replace(tmp, path)
+        if not exclusive:
+            os.replace(tmp, path)
+        elif os.name == "nt":
+            os.rename(tmp, path)
+        else:
+            os.link(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
