@@ -152,6 +152,24 @@ def test_is_deterministic():
     np.testing.assert_array_equal(densify(x, "light")[0], densify(x, "light")[0])
 
 
+@needs_plugin
+def test_low_band_compression_does_not_leak_high_harmonics():
+    from scipy import signal as sps
+
+    t = np.arange(SR * 4) / SR
+    pulse = 0.65 + 0.35 * np.sin(2 * np.pi * 1.0 * t)
+    sub = 0.35 * np.sin(2 * np.pi * 55 * t) * pulse
+    x = np.column_stack((sub, sub * 0.95))
+    y, report = densify(x, "standard", sr=SR, scope="low")
+    assert report["applied"] and report["bands"]["low"]["gain_reduction_p95_db"] > 0.5
+    hp = sps.butter(4, 600.0, btype="highpass", fs=SR, output="sos")
+    high_out = sps.sosfiltfilt(hp, y, axis=0)[SR // 4:-SR // 4]
+    low_rms = float(np.sqrt(np.mean(y[SR // 4:-SR // 4] ** 2)))
+    high_rms = float(np.sqrt(np.mean(high_out ** 2)))
+    leakage_db = 20.0 * np.log10(max(high_rms, 1e-12) / max(low_rms, 1e-12))
+    assert leakage_db < -70.0, f"unexpected low-band harmonic leakage: {leakage_db:.1f} dB"
+
+
 def test_cli_defaults_to_light(monkeypatch, tmp_path):
     import sys
     import mastering.__main__ as cli

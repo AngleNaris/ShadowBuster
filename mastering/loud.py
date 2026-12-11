@@ -29,73 +29,83 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LOCAL_WINDOW_SECONDS = 10.0
 
 # Tuned per-tier ZL Limiter profiles:
-#   - Longer lookahead (6-8 ms) + faster RMS stage attack (20-25 ms) + 120-150 ms recovery
-#     cut 100 Hz THD by 17-23 dB and reduce ceiling hard-clipping kinks by 5-7x vs defaults
-#     (2 ms lookahead / 100 ms attack / 50 ms recovery).
+#   - Max 10 ms lookahead + 20 ms RMS attack + 300 ms recovery / 400 ms release cut
+#     sub-bass (45-100 Hz) THD by >11 dB over shorter settings and eliminate audible
+#     ripple/buzz on sustained sub-bass swells.
 #   - 4x oversampled C1 pre-limiter soft clipping shaves sparse transients smoothly before
-#     hitting the brickwall stage.
-#   - Whole-track + 10 s local GR budgets stop extreme-dynamic tracks from slamming +24 dB
-#     into flat-top overload while allowing normal/loud pop & OST mixes to reach targets cleanly.
+#     hitting the brickwall stage, capped by whole-track and 10 s local clipped-fraction
+#     budgets so sustained bass/chorus passages are never flat-topped.
+#   - Whole-track + 10 s local GR budgets stop dynamic or bass-heavy tracks from slamming
+#     into audible distortion while allowing normal/loud pop & OST mixes to reach clean
+#     commercial loudness.
 ZL_TIER_PROFILES = {
     "soft": {
         "ceiling_db": TRUE_PEAK_CEILING_DB,
-        "lookahead_ms": 6.0,
-        "recovery_ms": 120.0,
-        "attack_ms": 25.0,
-        "release_ms": 250.0,
-        "default_soft_clip_db": 1.2,
+        "lookahead_ms": 10.0,
+        "recovery_ms": 300.0,
+        "attack_ms": 20.0,
+        "release_ms": 400.0,
+        "default_soft_clip_db": 0.6,
         "pre_quiet_db": 0.6,
         "post_quiet_db": 0.0,
-        "gr_p50_budget_db": 1.2,
-        "gr_p95_budget_db": 3.5,
-        "gr_peak_budget_db": 8.0,
-        "local_gr_p50_budget_db": 2.2,
-        "local_gr_p95_budget_db": 5.0,
+        "gr_p50_budget_db": 1.0,
+        "gr_p95_budget_db": 3.0,
+        "gr_peak_budget_db": 7.5,
+        "local_gr_p50_budget_db": 1.2,
+        "local_gr_p95_budget_db": 3.8,
+        "clipped_fraction_budget": 0.008,
+        "local_clipped_fraction_budget": 0.015,
     },
     "dynamic": {
         "ceiling_db": TRUE_PEAK_CEILING_DB,
-        "lookahead_ms": 6.0,
-        "recovery_ms": 120.0,
-        "attack_ms": 25.0,
-        "release_ms": 250.0,
-        "default_soft_clip_db": 1.2,
+        "lookahead_ms": 10.0,
+        "recovery_ms": 300.0,
+        "attack_ms": 20.0,
+        "release_ms": 400.0,
+        "default_soft_clip_db": 0.6,
         "pre_quiet_db": 0.8,
         "post_quiet_db": 0.0,
-        "gr_p50_budget_db": 1.5,
-        "gr_p95_budget_db": 4.5,
-        "gr_peak_budget_db": 9.5,
-        "local_gr_p50_budget_db": 2.8,
-        "local_gr_p95_budget_db": 6.0,
+        "gr_p50_budget_db": 1.2,
+        "gr_p95_budget_db": 3.8,
+        "gr_peak_budget_db": 8.5,
+        "local_gr_p50_budget_db": 1.5,
+        "local_gr_p95_budget_db": 4.5,
+        "clipped_fraction_budget": 0.010,
+        "local_clipped_fraction_budget": 0.018,
     },
     "normal": {
         "ceiling_db": TRUE_PEAK_CEILING_DB,
-        "lookahead_ms": 6.0,
-        "recovery_ms": 120.0,
-        "attack_ms": 25.0,
-        "release_ms": 250.0,
-        "default_soft_clip_db": 1.2,
+        "lookahead_ms": 10.0,
+        "recovery_ms": 300.0,
+        "attack_ms": 20.0,
+        "release_ms": 400.0,
+        "default_soft_clip_db": 0.6,
         "pre_quiet_db": 1.2,
         "post_quiet_db": 0.25,
-        "gr_p50_budget_db": 2.2,
-        "gr_p95_budget_db": 5.5,
-        "gr_peak_budget_db": 11.0,
-        "local_gr_p50_budget_db": 3.5,
-        "local_gr_p95_budget_db": 7.0,
+        "gr_p50_budget_db": 1.5,
+        "gr_p95_budget_db": 4.8,
+        "gr_peak_budget_db": 9.5,
+        "local_gr_p50_budget_db": 1.8,
+        "local_gr_p95_budget_db": 5.5,
+        "clipped_fraction_budget": 0.012,
+        "local_clipped_fraction_budget": 0.020,
     },
     "loud": {
         "ceiling_db": LOUD_TRUE_PEAK_CEILING_DB,
-        "lookahead_ms": 8.0,
-        "recovery_ms": 150.0,
+        "lookahead_ms": 10.0,
+        "recovery_ms": 300.0,
         "attack_ms": 20.0,
-        "release_ms": 250.0,
-        "default_soft_clip_db": 1.5,
+        "release_ms": 400.0,
+        "default_soft_clip_db": 0.8,
         "pre_quiet_db": PRE_QUIET_DB,
         "post_quiet_db": POST_QUIET_DB,
-        "gr_p50_budget_db": 3.0,
-        "gr_p95_budget_db": 6.5,
-        "gr_peak_budget_db": 11.5,
-        "local_gr_p50_budget_db": 4.5,
-        "local_gr_p95_budget_db": 8.2,
+        "gr_p50_budget_db": 1.8,
+        "gr_p95_budget_db": 5.5,
+        "gr_peak_budget_db": 10.5,
+        "local_gr_p50_budget_db": 2.2,
+        "local_gr_p95_budget_db": 6.5,
+        "clipped_fraction_budget": 0.015,
+        "local_clipped_fraction_budget": 0.025,
     },
 }
 
@@ -164,7 +174,7 @@ def section_profile(audio, sample_rate, source_path=None):
 
 
 def _render_limiter(audio, sample_rate, *, ceiling_db=LOUD_TRUE_PEAK_CEILING_DB,
-                    lookahead_ms=8.0, recovery_ms=150.0, attack_ms=20.0, release_ms=250.0):
+                    lookahead_ms=10.0, recovery_ms=300.0, attack_ms=20.0, release_ms=400.0):
     from pedalboard import load_plugin
 
     if not PLUGIN_PATH.exists():
@@ -185,6 +195,21 @@ def _render_limiter(audio, sample_rate, *, ceiling_db=LOUD_TRUE_PEAK_CEILING_DB,
     if rendered.shape[0] != 2 or rendered.shape[1] < len(audio):
         raise RuntimeError("ZL Limiter returned an incomplete mastering buffer")
     return rendered[:, :len(audio)].T.astype(np.float64)
+
+
+def _local_clipped_fraction(over_mask, sample_rate_up):
+    """Worst LOCAL_WINDOW_SECONDS sliding-window fraction of soft-clipped samples."""
+    blk = max(1, round(sample_rate_up * 0.1))
+    nblk = len(over_mask) // blk
+    if nblk == 0:
+        return float(np.mean(over_mask)) if len(over_mask) else 0.0
+    rates = over_mask[:nblk * blk].reshape(nblk, blk).mean(axis=1)
+    win = min(nblk, max(1, round(LOCAL_WINDOW_SECONDS * 10)))
+    if nblk <= win:
+        return float(np.mean(rates))
+    csum = np.concatenate(([0.0], np.cumsum(rates, dtype=np.float64)))
+    window_means = (csum[win:] - csum[:-win]) / win
+    return float(np.max(window_means[::max(1, min(10, win))]))
 
 
 def _measure_zl_gr(pre_audio, limited_audio, sample_rate):
@@ -304,7 +329,8 @@ def finalize_zl(audio, sample_rate, loudness="normal", sections=None, *, soft_cl
             up_base is None or float(np.max(np.abs(up_base))) * float(np.max(gain_curve)) <= ceiling_linear
         ):
             clip_stats = {"applied": False, "soft_clip_db": sc_db,
-                          "clipped_fraction": 0.0, "max_clip_gr_db": 0.0}
+                          "clipped_fraction": 0.0, "local_clipped_fraction": 0.0,
+                          "max_clip_gr_db": 0.0}
             candidate = driven if post_gain is None else driven * post_gain
             gr_stats = {
                 "max_gain_reduction_db": 0.0, "gain_reduction_p50_db": 0.0,
@@ -320,15 +346,21 @@ def finalize_zl(audio, sample_rate, loudness="normal", sections=None, *, soft_cl
                 up_driven = up_base * g_up[:, None]
                 clipped_up, clip_stats = soft_clip_peaks(up_driven, clip_ceiling_db, sc_db)
                 if clip_stats["applied"]:
+                    over_mask = np.max(np.abs(up_driven), axis=1) > ceiling_linear
+                    clip_stats["local_clipped_fraction"] = _local_clipped_fraction(
+                        over_mask, sample_rate * OVERSAMPLING
+                    )
                     pre_lim = signal.resample_poly(
                         clipped_up, 1, OVERSAMPLING, axis=0,
                         window=oversampling_filter(OVERSAMPLING),
                     )[:len(data)]
                 else:
+                    clip_stats["local_clipped_fraction"] = 0.0
                     pre_lim = driven
             else:
                 clip_stats = {"applied": False, "soft_clip_db": 0.0,
-                              "clipped_fraction": 0.0, "max_clip_gr_db": 0.0}
+                              "clipped_fraction": 0.0, "local_clipped_fraction": 0.0,
+                              "max_clip_gr_db": 0.0}
                 pre_lim = driven
 
             limited = _render_limiter(
@@ -360,6 +392,8 @@ def finalize_zl(audio, sample_rate, loudness="normal", sections=None, *, soft_cl
             and gr_stats["max_gain_reduction_db"] <= profile["gr_peak_budget_db"] + 1e-6
             and gr_stats["local_gain_reduction_p50_db"] <= profile["local_gr_p50_budget_db"] + 1e-6
             and gr_stats["local_gain_reduction_p95_db"] <= profile["local_gr_p95_budget_db"] + 1e-6
+            and clip_stats["clipped_fraction"] <= profile["clipped_fraction_budget"] + 1e-6
+            and clip_stats["local_clipped_fraction"] <= profile["local_clipped_fraction_budget"] + 1e-6
         )
         # First trial might start above budget; ensure lower bound is always evaluated if needed.
         if feasible and (best is None or abs(error) < best[0]):
@@ -405,7 +439,8 @@ def finalize_zl(audio, sample_rate, loudness="normal", sections=None, *, soft_cl
         actual, _ = integrated_lufs(candidate, sample_rate)
         peak_before_trim = None if is_loud else true_peak_db(candidate)
         best = (abs(fit_target - actual), candidate, _measure_zl_gr(candidate, candidate, sample_rate),
-                {"applied": False, "soft_clip_db": sc_db, "clipped_fraction": 0.0, "max_clip_gr_db": 0.0},
+                {"applied": False, "soft_clip_db": sc_db, "clipped_fraction": 0.0,
+                 "local_clipped_fraction": 0.0, "max_clip_gr_db": 0.0},
                 lower, 0.0, actual, peak_before_trim)
 
     _, output, gr_stats, clip_stats, drive, trim, actual_lufs, peak_before_trim = best
@@ -432,6 +467,8 @@ def finalize_zl(audio, sample_rate, loudness="normal", sections=None, *, soft_cl
         "limiter_peak_budget_db": profile["gr_peak_budget_db"],
         "limiter_local_p50_budget_db": profile["local_gr_p50_budget_db"],
         "limiter_local_p95_budget_db": profile["local_gr_p95_budget_db"],
+        "soft_clip_fraction_budget": profile["clipped_fraction_budget"],
+        "soft_clip_local_fraction_budget": profile["local_clipped_fraction_budget"],
         "true_peak_ceiling_dbtp": ceiling_db,
         "limiter": limiter_info,
         "sections": section_report, "iterations": attempt + 1,

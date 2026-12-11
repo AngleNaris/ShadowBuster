@@ -37,11 +37,10 @@ assert(delta(base,ref0)<1e-7);assert(delta(base,ref1)>delta(base,ref5));
 assert(delta(render({eq:'Bright',style_mode:'off'}),render({eq:'Bright',style_mode:'styled',style_blend:0}))<1e-7);
 assert(delta(base,render({sub:12,vocal:12,eq:'Bright',bypass:['bass','vocals','soren']}))<1e-7);
 assert(delta(base,render({sub:12,vocal:12},true))<1e-7);
-// Spatial generation excludes drums/bass/vocals, even when they occupy the centre.
+// Vocal positioning is unchanged even when width is fully open.
 const protectedBuffers={};
-for(const name of ['bass','drums','vocals'])protectedBuffers[name]=buffers[name];
-protectedBuffers.mix=Float32Array.from(buffers.mix,(_,i)=>
-  ['bass','drums','vocals'].reduce((v,k)=>v+buffers[k][i],0));
+protectedBuffers.vocals=buffers.vocals;
+protectedBuffers.mix=buffers.vocals;
 protectedBuffers.original=protectedBuffers.mix;
 const protectedData={...data,buffers:protectedBuffers};
 assert(delta(render({space:.6,space_width:0},false,protectedData),
@@ -53,7 +52,43 @@ for(let i=0;i<n;i++){
 }
 const wideData={...data,buffers:{mix:wideOnly,original:wideOnly,other:wideOnly}};
 assert(delta(render({space:.6,space_width:0},false,wideData),
-             render({space:.6,space_width:1},false,wideData))<1e-7,'already wide accompaniment is retained');
+             render({space:.6,space_width:1},false,wideData))>1e-4,'existing stereo accompaniment expands');
+for(const name of ['drums','bass']){
+  const material={...data,buffers:{mix:wideOnly,original:wideOnly,[name]:wideOnly}};
+  assert(delta(render({space:.7,space_width:0},false,material),
+               render({space:.7,space_width:1},false,material))>1e-4,name+' harmonics expand');
+}
+// Compare both channels, after filter warm-up, against the same width-off DSP.
+function stereoWidth(frequency,ratio) {
+  const x=new Float32Array(n*2);
+  for(let i=0;i<n;i++) {
+    const t=2*Math.PI*frequency*i/sr;
+    x[2*i]=.04*(Math.sin(t)+ratio*Math.cos(t));
+    x[2*i+1]=.04*(Math.sin(t)-ratio*Math.cos(t));
+  }
+  const d=new DraftDSP({...data,buffers:{mix:x,original:x,bass:x}});
+  d.setParams({space:.7,space_width:1});d.params={...d.target};d.playing=true;
+  const l=new Float32Array(n),r=new Float32Array(n);d.render(l,r);
+  let added=0,midError=0,cross=0;
+  for(let i=8192;i<n-1024;i++){
+    added+=(l[i]-x[2*i])**2;
+    midError=Math.max(midError,Math.abs(l[i]+r[i]-x[2*i]-x[2*i+1]));
+    cross+=l[i]*r[i];
+  }
+  assert(midError<1e-7,'width delta cancels in mono');
+  return {rms:Math.sqrt(added/(n-9216)),cross};
+}
+assert(stereoWidth(60,.4).rms<1e-5,'low frequency rejection');
+assert(stereoWidth(997,.8).cross>=0,'width retains positive stereo correlation');
+assert(stereoWidth(997,1.5).rms<1e-7,'already inverted bass harmonics pass through');
+const guard=new DraftDSP(data);
+let beforeSide=0,afterSide=0;
+for(let i=0;i<n;i++){
+  const m=.04*Math.sin(2*Math.PI*997*i/sr),s=.015*Math.cos(2*Math.PI*997*i/sr);
+  const extra=guard.protectWidth(-.6*s,m+s,m-s);
+  if(i>8192){beforeSide+=s*s;afterSide+=(s+extra)**2;}
+}
+assert(10*Math.log10(afterSide/beforeSide)>=-.5,'opposing width delta is attenuated');
 const dsp=new DraftDSP(data);let l=new Float32Array(128),r=new Float32Array(128);dsp.render(l,r);assert(l.every(v=>v===0));
 console.log('Draft DSP: parameter effects, reference strength, bypass, original A/B, finite output and safety passed');
 const {DraftStream}=require('../ui/draft_audio.js');

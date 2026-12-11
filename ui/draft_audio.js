@@ -5,6 +5,14 @@
     constructor(data) {
       this.data = data; this.pos = 0; this.sr = data.sampleRate; this.filters = {};
       this.fast = 0; this.slow = 0; this.low = [0, 0]; this.spaceStates = {};
+      // Elliptic high-pass for the 44.1 kHz worklet. 70 dB rejection below
+      // 120 Hz, 0.3 dB passband ripple above 240 Hz. Filter only the delta.
+      this.widthHighpass=[
+        [.902846495632,-1.805662077599,.902846495632,-1.893136658460,.897908712053],
+        [1,-1.999767717215,1,-1.976081688483,.977766877254],
+        [1,-1.999604240517,1,-1.994303779404,.995421272812],
+      ];
+      this.widthEnergy={mid:0,side:0,delta:0,cross:0};
       this.params = {}; this.target = {}; this.playing = false; this.original = false;
       this.delta = false; this.deltaMix = 0;
       this.originalMix=0;
@@ -42,18 +50,30 @@
       z[0]=f.b[1]*input-f.a[1]*y+z[1]; z[1]=f.b[2]*input-f.a[2]*y;
       return y;
     }
+    widthBand(x,state) {
+      for(let i=0;i<this.widthHighpass.length;i++){
+        const f=this.widthHighpass[i],j=2*i,y=f[0]*x+state[j];
+        state[j]=f[1]*x-f[3]*y+state[j+1];state[j+1]=f[2]*x-f[4]*y;x=y;
+      }
+      return x;
+    }
     spaceSample(name,left,right,amount,width) {
       let state=this.spaceStates[name];
-      if(!state) state=this.spaceStates[name]={mid:0,side:0,cross:0,low:0,
+      if(!state) state=this.spaceStates[name]={mid:0,side:0,cross:0,
+        midHP:new Float64Array(6),sideHP:new Float64Array(6),
         filters:[.0031,.0073,.0047,.0113].map((seconds,i)=>{
           const count=Math.max(1,Math.round(seconds*this.sr));
           return {input:new Float64Array(count),output:new Float64Array(count),pos:0,c:i%2?-.45:.55};
         })};
-      const mid=(left+right)/2,side=(left-right)/2,rate=1-Math.exp(-1/(this.sr*.06));
+      const mid=this.widthBand((left+right)/2,state.midHP);
+      const side=this.widthBand((left-right)/2,state.sideHP);
+      const rate=1-Math.exp(-1/(this.sr*.06));
       state.mid+=rate*(mid*mid-state.mid);state.side+=rate*(side*side-state.side);
       state.cross+=rate*(mid*side-state.cross);
-      const narrow=Math.max(0,1-Math.sqrt(Math.max(0,state.side)/Math.max(state.mid,1e-24))/.5);
-      const centered=Math.max(0,1-Math.abs(2*state.cross)/Math.max(state.mid+state.side,1e-24)/.5);
+      const ratio2=state.side/Math.max(state.mid,1e-24);
+      const pan=Math.abs(2*state.cross)/Math.max(state.mid+state.side,1e-24);
+      const narrow=Math.max(0,1-Math.sqrt(ratio2)/.5)*Math.max(0,1-pan/.5);
+      const stereo=Math.max(0,1-pan)*Math.max(0,1-ratio2);
       let value=mid,branch=0;
       for(let k=0;k<4;k++){
         if(k===2){branch=value;value=mid;}
@@ -61,8 +81,21 @@
         f.input[pos]=value;f.output[pos]=y;f.pos=(pos+1)%f.input.length;value=y;
       }
       const diffuse=(branch-value)*.5;
-      state.low+=(1-Math.exp(-2*Math.PI*180/this.sr))*(diffuse-state.low);
-      return (diffuse-state.low)*narrow*centered*.5*amount*(10**(width*12/20)-1);
+      return (.5*diffuse*narrow+side*stereo)*amount*(10**(width*12/20)-1);
+    }
+    protectWidth(delta,left,right) {
+      const m=(left+right)*.5,s=(left-right)*.5,e=this.widthEnergy;
+      const rate=1-Math.exp(-1/(this.sr*.02));
+      e.mid+=rate*(m*m-e.mid); e.side+=rate*(s*s-e.side);
+      e.delta+=rate*(delta*delta-e.delta); e.cross+=rate*(s*delta-e.cross);
+      // Bound predicted Side energy and any destructive contribution at
+      // intermediate gains. Export applies these checks per time/frequency bin.
+      // Leave 0.1 dB energy headroom for the causal envelope estimate.
+      const budget=.97724*e.mid-e.side;
+      if(budget<=0 || e.delta<1e-24)return 0;
+      const ceiling=(Math.sqrt(e.cross*e.cross+e.delta*budget)-e.cross)/e.delta;
+      const cancellation=e.cross<0 ? .05437*e.side/-e.cross : 1;
+      return delta*Math.min(1,ceiling,cancellation);
     }
     measure(left,right) {
       const coeff=this.data.levels.weighting;
@@ -99,8 +132,9 @@
         };
         const drum=src.drums, energy=drum ? (sample('drums',0)**2+sample('drums',1)**2)/2 : 0;
         let ambience=0;
-        for(const name of ['other','guitar','piano'])if(src[name])
+        for(const name of ['other','guitar','piano','drums','bass'])if(src[name])
           ambience+=this.spaceSample(name,sample(name,0),sample(name,1),p.space,p.width);
+        ambience=this.protectWidth(ambience,sample('mix',0),sample('mix',1));
         this.fast+=af*(energy-this.fast); this.slow+=as*(energy-this.slow);
         const onset=Math.max(0,Math.min(1,(10*Math.log10((this.fast+1e-12)/(this.slow+1e-12))-3)/9));
         for(let c=0;c<2;c++) {
@@ -127,8 +161,6 @@
           x=this.filter('eqmid',x,c,'peak',3200,this.eq==='Bright'?1:0,.9);
           out[c]=this.filter('eqhi',x,c,'high',9000,air);
         }
-        // Coarse live approximation: only narrow accompaniment generates space.
-        // Formal export additionally decides admission per frequency and guards the mix.
         out=out.map(v=>v*gain);
         if(this.data.levels){
           this.measure(out[0],out[1]);

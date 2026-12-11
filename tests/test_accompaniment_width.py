@@ -40,8 +40,8 @@ def test_zero_controls_are_identity(wet, width):
     assert not np.any(delta) and not detail["applied"]
 
 
-def test_already_wide_and_hard_panned_content_is_retained():
-    for x in (stem(.8), np.column_stack((stem()[:, 0], np.zeros(SR * 2)))):
+def test_already_inverted_and_hard_panned_content_is_retained():
+    for x in (stem(1.5), np.column_stack((stem()[:, 0], np.zeros(SR * 2)))):
         delta, _ = ambience.accompaniment_delta(x, SR, 1, 12)
         assert rms(delta[8192:-8192]) < 1e-7
 
@@ -50,12 +50,28 @@ def test_narrow_and_wide_sections_are_decided_locally():
     x = np.vstack((stem(0), stem(.8)))
     delta, _ = ambience.accompaniment_delta(x, SR, .6, 6)
     assert rms(delta[SR // 2:SR * 3 // 2]) > .001
-    assert rms(delta[SR * 5 // 2:SR * 7 // 2]) < 1e-7
+    section = slice(SR * 5 // 2, SR * 7 // 2)
+    side = (x[section, 0] - x[section, 1]) / 2
+    assert rms(delta[section]) > .001
+    assert np.corrcoef(side, delta[section, 0])[0, 1] > .99
 
 
 def test_subbass_is_not_used_to_generate_width():
     delta, _ = ambience.accompaniment_delta(stem(frequency=60), SR, 1, 12)
     assert rms(delta[8192:-8192]) < 1e-6
+
+
+def test_high_frequency_air_and_hiss_are_not_widened():
+    mono_hf = stem(ratio=0, frequency=14000)
+    stereo_hf = stem(ratio=0.35, frequency=16000)
+    presence = stem(ratio=0.35, frequency=6500)
+    d_mono, _ = ambience.accompaniment_delta(mono_hf, SR, 0.7, 8.4)
+    d_stereo, _ = ambience.accompaniment_delta(stereo_hf, SR, 0.7, 8.4)
+    d_pres, _ = ambience.accompaniment_delta(presence, SR, 0.7, 8.4)
+    interior = slice(8192, -8192)
+    assert rms(d_mono[interior]) < 1e-5 * rms(mono_hf[interior])
+    assert rms(d_stereo[interior]) < 1e-5 * rms(stereo_hf[interior])
+    assert rms(d_pres[interior]) > 0.1 * rms(presence[interior])
 
 
 def test_chunked_processing_has_no_seams(monkeypatch):
@@ -94,8 +110,8 @@ def test_generated_width_protects_existing_side_from_opposing_delta():
 def test_stage_changes_only_target_working_stems_and_preserves_residual(tmp_path, monkeypatch):
     sources = {"other": stem(), "guitar": stem(frequency=1703) * .3,
                "piano": stem(frequency=2309) * .2,
-               "bass": stem(frequency=60) * .2,
-               "drums": stem(frequency=90) * .2,
+               "bass": (stem(frequency=60) + stem(.4, frequency=700)) * .2,
+               "drums": (stem(frequency=90) + stem(.4, frequency=6500)) * .2,
                "vocals": stem(frequency=443) * .2}
     for name, value in sources.items():
         sf.write(tmp_path / f"{name}.wav", value, SR, subtype="FLOAT")
@@ -112,8 +128,7 @@ def test_stage_changes_only_target_working_stems_and_preserves_residual(tmp_path
     output, _ = sf.read(tmp_path / "out.wav", always_2d=True)
     working = {name: sf.read(tmp_path / "working" / f"{name}.wav", always_2d=True)[0]
                for name in sources}
-    for name in ("bass", "drums", "vocals"):
-        assert (tmp_path / f"{name}.wav").read_bytes() == (tmp_path / "working" / f"{name}.wav").read_bytes()
+    assert (tmp_path / "vocals.wav").read_bytes() == (tmp_path / "working/vocals.wav").read_bytes()
     for name in ambience.TARGET_STEMS:
         assert rms(working[name] - sources[name]) > .0001
     mix, _ = sf.read(tmp_path / "mix.wav", always_2d=True)

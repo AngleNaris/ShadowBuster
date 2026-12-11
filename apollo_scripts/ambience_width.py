@@ -1,10 +1,16 @@
-"""Generate Side only for locally narrow accompaniment; retain its Mid exactly."""
+"""Widen accompaniment with a Side-only delta; retain its Mid exactly."""
 import numpy as np
 from numba import njit
 from scipy import ndimage, signal
 
-TARGET_STEMS = ("other", "guitar", "piano")
+TARGET_STEMS = ("other", "guitar", "piano", "drums", "bass")
 NARROW_SIDE_MID_RATIO = .5
+# Smooth HF rolloffs prevent short-delay allpass diffusion from injecting watery/metallic
+# sizzle above 6-9.5 kHz and prevent Side gain from boosting 10-22 kHz AI hiss/air-floor.
+DIFFUSE_LP_START_HZ = 5500.0
+DIFFUSE_LP_END_HZ = 9500.0
+SIDE_LP_START_HZ = 8000.0
+SIDE_LP_END_HZ = 15000.0
 WINDOW = 4096
 CHUNK = 1 << 19
 CONTEXT = 8192
@@ -30,13 +36,8 @@ def diffuse_mid(mid, sr):
 
 
 def accompaniment_delta(stem, sr, wet, width_db):
-    """Create a bounded, side-only ambience delta, never amplify existing Side.
-
-    Each local time/frequency region admits generation only while S/M < 0.5.
-    The caller bounds the sum against the actual mix and distributes that same
-    accepted mask back to the working stems. Wide/anti-phase regions are retained.
-    """
-    report = {"applied": False, "method": "narrow_accompaniment_allpass",
+    """Reinforce existing Side in phase and generate ambience in narrow regions."""
+    report = {"applied": False, "method": "side_gain_and_narrow_allpass",
               "narrow_side_mid_ratio": NARROW_SIDE_MID_RATIO,
               "narrow_coverage": 0.0}
     if wet <= 0 or width_db <= 0 or len(stem) < WINDOW:
@@ -45,7 +46,7 @@ def accompaniment_delta(stem, sr, wet, width_db):
     side = (stem[:, 0] - stem[:, 1]) * .5
     diffuse = diffuse_mid(mid, sr)
     added = np.zeros_like(mid)
-    strength = .5 * wet * np.expm1(np.log(10) * width_db / 20)
+    strength = wet * np.expm1(np.log(10) * width_db / 20)
     covered = total = 0
     for start in range(0, len(mid), CHUNK):
         end = min(start + CHUNK, len(mid))
@@ -68,7 +69,17 @@ def accompaniment_delta(stem, sr, wet, width_db):
         # Smooth admission without allowing a wide region to inherit its neighbour's boost.
         narrow = np.minimum(narrow, ndimage.uniform_filter(narrow, size=(3, 5)))
         highpass = .5 - .5 * np.cos(np.pi * np.clip((frequencies - 120) / 120, 0, 1))
-        _, result = signal.istft(d * narrow * highpass[:, None] * strength,
+        diffuse_lp = .5 + .5 * np.cos(np.pi * np.clip(
+            (frequencies - DIFFUSE_LP_START_HZ) / (DIFFUSE_LP_END_HZ - DIFFUSE_LP_START_HZ), 0, 1
+        ))
+        side_lp = .5 + .5 * np.cos(np.pi * np.clip(
+            (frequencies - SIDE_LP_START_HZ) / (SIDE_LP_END_HZ - SIDE_LP_START_HZ), 0, 1
+        ))
+        # Preserve hard pans and skip regions already dominated by Side.
+        # Positive real scaling of s preserves its phase in each FFT bin.
+        stereo = np.clip(1 - pan, 0, 1) * np.clip(1 - ratio**2, 0, 1) * active
+        requested = (.5 * d * narrow * diffuse_lp[:, None] + s * stereo * side_lp[:, None]) * strength
+        _, result = signal.istft(requested * highpass[:, None],
                                   sr, nperseg=WINDOW, noverlap=WINDOW * 3 // 4,
                                   input_onesided=True, boundary=True)
         added[start:end] = result[start - lo:end - lo]

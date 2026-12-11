@@ -5,7 +5,7 @@
 #   - 分离残差 (mix − Σstems) 随基底原样保留，不丢"胶感"。
 # 新增宽度按频段/时间窗约束，原始 Mid/Side 保留；分离伪影仍需试听检查。
 # drums 的新增宽度在攻击段收紧，other 可独立进行高频降噪。
-# bass/vocals 不直接拓宽；低频不生成新增宽度。
+# adaptive 模式拓宽五条伴奏轨，保留人声及低频定位。
 # 用法（stems 由主管线 stage_demucs 预先产出）:
 #   python soundstage_reshape.py --in-mix premix.wav --out-wav out.wav \
 #       --stems-dir <htdemucs 输出下含 drums/other 的目录> \
@@ -504,7 +504,7 @@ def main():
     ap.add_argument("--out-wav", required=True, type=Path)
     ap.add_argument("--stems-dir", required=True, type=Path, help="demucs 4-stem 输出目录（含 drums/other.wav）")
     ap.add_argument("--mode", choices=list(MODES), default="adaptive",
-                    help="adaptive=只优化窄且居中的伴奏（默认）；其余为历史对照模式")
+                    help="adaptive=带相位保护的分频伴奏拓宽（默认）；其余为历史对照模式")
     ap.add_argument("--side-gain-db", type=float, default=None,
                     help="空间生成强度 0-12 dB；历史模式中覆盖 Side 增益")
     ap.add_argument("--wet", type=float, default=1.0, help="拓宽干湿比 0-1；0=不拓宽，降噪仍由独立 amount 控制")
@@ -697,7 +697,7 @@ def main():
             print(f"  other: ≥{args.other_denoise_fc:.0f}Hz 噪声地板降噪 {args.other_denoise_amount*100:.0f}%")
         if wet > 0:
             if args.mode == "adaptive":
-                print(f"  {name}: 局部窄伴奏空间生成 {spatial_report['stems'][name]}")
+                print(f"  {name}: 伴奏拓宽 {spatial_report['stems'][name]}")
             elif args.mode == "dynamic" and db > 0:
                 # 动态分支不施加静态 side 增益，打印不得谎报已生效的参数。
                 print(f"  {name}: 动态门 side shelf +{db}dB@{fc:.0f}Hz"

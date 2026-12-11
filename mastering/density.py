@@ -24,8 +24,12 @@ from . import ALL_DENSITY_BANDS, normalize_density_scope
 CROSSOVERS_HZ = (120.0, 2000.0, 10000.0)
 BAND_NAMES = ("low", "low_mid", "high_mid", "high")
 # (threshold dB, ratio, attack ms, release ms) per band, at REFERENCE_LUFS input.
-BANDS = ((-22.0, 2.3, 2.0, 100.0), (-22.0, 2.6, 3.0, 100.0),
+# Low band (<120 Hz) uses a slower 15 ms attack / 150 ms release (~1 cycle at 65 Hz)
+# plus a post-compression low-pass so compressing sub-bass does not inject harmonic
+# buzz into mid/high bands.
+BANDS = ((-22.0, 2.3, 15.0, 150.0), (-22.0, 2.6, 3.0, 100.0),
          (-22.0, 2.6, 2.5, 100.0), (-30.0, 3.0, 3.0, 100.0))
+LOW_POST_LP_HZ = 260.0
 REFERENCE_LUFS = -8.68
 STYLE = "Optical"
 SECTION_SECONDS = 3.0
@@ -115,6 +119,11 @@ def densify(audio, mode="light", sr=44100, input_lufs=None, *, scope=ALL_DENSITY
             chunk = np.ascontiguousarray(band[start:start + BLOCK].T, dtype=np.float32)
             chunks.append(plugin.process(chunk, sr, reset=index == 0))
         raw_out = np.concatenate(chunks, axis=1).T.astype(np.float64)
+        if name == "low":
+            # Strip out-of-band nonlinear compressor harmonics above the low crossover
+            # while leaving the <120 Hz passband flat (<0.01 dB) and zero-phase.
+            lp_sos = signal.butter(4, min(LOW_POST_LP_HZ, sr * 0.45), fs=sr, output="sos")
+            raw_out = signal.sosfiltfilt(lp_sos, raw_out, axis=0)
         reduction = _reduction_db(band, raw_out, sr)
         # RMS-matched per-band makeup: keeps tonal balance invariant when only a
         # subset of bands (e.g. low-only) is compressed while preserving dynamic tightening.

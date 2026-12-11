@@ -449,3 +449,27 @@ def test_unified_zl_limiter_reports_telemetry_and_budgets_overload():
     assert st_ext["dynamic_budget_limited"]
     assert st_ext["limiter"]["gain_reduction_p95_db"] <= prof["gr_p95_budget_db"] + 1e-6
     assert st_ext["limiter"]["max_gain_reduction_db"] <= prof["gr_peak_budget_db"] + 1e-6
+
+
+def test_zl_limiter_budgets_local_soft_clip_overload_on_sustained_subbass():
+    pytest.importorskip("pedalboard")
+    if not PLUGIN_PATH.exists():
+        pytest.skip("ZL Limiter VST3 is required")
+    from mastering.loud import ZL_TIER_PROFILES, finalize_zl
+
+    # Quiet intro followed by a heavy sustained 50 Hz sub-bass swell: whole-track averages
+    # are diluted by the quiet section, so local soft-clip and local GR budgets must hold.
+    t = np.arange(SR * 16) / SR
+    sub = np.sin(2 * np.pi * 50 * t) + 0.25 * np.sin(2 * np.pi * 220 * t)
+    env = np.where(t < 8.0, 0.03, 0.28)
+    x = np.column_stack((sub * env, sub * env * 0.96))
+
+    y, st = finalize_zl(x, SR, "loud")
+    prof = ZL_TIER_PROFILES["loud"]
+    lim = st["limiter"]
+    sc = lim["soft_clip"]
+    assert y.shape == x.shape and np.isfinite(y).all()
+    assert lim["lookahead_ms"] >= 10.0 and lim["recovery_ms"] >= 300.0
+    assert sc["clipped_fraction"] <= prof["clipped_fraction_budget"] + 1e-6
+    assert sc["local_clipped_fraction"] <= prof["local_clipped_fraction_budget"] + 1e-6
+    assert lim["local_gain_reduction_p50_db"] <= prof["local_gr_p50_budget_db"] + 1e-6

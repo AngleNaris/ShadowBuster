@@ -96,7 +96,7 @@
 
 | 模块 | 权威文件 | 核心机制与关键指标 |
 | --- | --- | --- |
-| **窄中置伴奏空间生成** | `apollo_scripts/ambience_width.py`、`apollo_scripts/soundstage_reshape.py` | 仅以 `other / guitar / piano` 为输入，**排除 `drums / bass / vocals`**。用两路短全通级联（3.1/7.3 ms 与 4.7/11.3 ms）生成确定性反对称 Side 差值（Mid 严格保真），按 4096 点 STFT（75% overlap）局部 `S/M < 0.5` 与声道居中度门控（已有宽区域或偏置区域减少/停止生成），120–240 Hz 平滑高通；**DSP v10 局部 Side 相位抵消保护**：以原始混音 Side 为参考，预测局部侧边能量下降 >0.5 dB 时衰减反相新增成分。生产链空间增量在分轨阶段完成并写入 `working_stems`，最终母带不再对全混音重复拓宽 |
+| **伴奏声场拓宽** | `apollo_scripts/ambience_width.py`、`apollo_scripts/soundstage_reshape.py` | 处理 other、guitar、piano、drums 和 bass；人声轨直通宽度处理。120 Hz 以下禁止新增 Side，120–240 Hz 平滑过渡。窄中置区域用短全通生成空间，已有立体声按原相位增加 Side，偏置与反相区域收紧。左右增量反对称，折叠单声道时相消。鼓攻击另有保护。以混音 Side 为参考抑制局部抵消，再按频带限制 Side 能量；相同增量同步写回工作分轨。 |
 | **空间去拥挤** | `apollo_scripts/soundstage_reshape.py` | 由 `space_amount`（默认=`space_wet`）授权：仅作用于 `other` 轨 `200–700 Hz`，100 ms 帧对比全曲 P25 基准（+3 dB 起算、+12 dB 满证据、400 ms 保持、800 ms 缓释），最大衰减 ≤ `1.5×a dB`；串联于宽度生成之前 |
 | **高频降噪** | `apollo_scripts/noise_profile.py`、`soundstage_reshape.py` | 两种模式：<br>① `other`（CLI 默认兼容）：仅 `other` 轨 ≥10 kHz 噪声地板（P15）衰减；<br>② `adaptive_all`（GUI 在 `denoise > 0` 时自动启用，CLI opt-in）：覆盖可用全分轨（默认 `8–20 kHz`，最大衰减 `6 dB × amount`，**人声轨衰减上限减半为 3 dB** 保留空气感），带瞬态/谐波置信度门控与混音级能量预算（不允许叠加后抬响混音），工作分轨按实际准许系数同步更新 |
 

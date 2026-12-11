@@ -138,6 +138,30 @@ def test_music_correlated_high_band_remains_unprocessed():
     assert not report['applied']
 
 
+def test_steady_hiss_under_musical_bursts_is_detected_and_cleaned():
+    # Real stems carry a steady HF hiss floor underneath louder transient musical bursts
+    # (making p80 >> p20). Floor-persistence detection must clean the quiet hiss floor
+    # while leaving the musical bursts protected.
+    t = np.arange(4 * SR) / SR
+    floor_hiss = hiss(seconds=4, seed=31) * 0.2
+    burst_env = np.zeros_like(t)
+    for start in (0.5, 1.5, 2.5, 3.5):
+        burst_env += np.where((t >= start) & (t < start + 0.18), 1.0, 0.0)
+    bursts = hiss(seconds=4, seed=53) * 1.2 * burst_env
+    x = floor_hiss + bursts
+    report = {}
+    y = noise.adaptive_denoise(x, SR, amount=0.5, report=report)
+    assert report['applied'], report
+    # Quiet hiss-only regions between bursts should be audibly attenuated.
+    quiet = (t >= 0.85) & (t < 1.35) | (t >= 1.85) & (t < 2.35)
+    quiet_change_db = 10 * np.log10(np.mean(y[quiet] ** 2) / np.mean(x[quiet] ** 2))
+    assert quiet_change_db < -0.5, f"quiet hiss floor barely reduced: {quiet_change_db:.3f} dB"
+    # Loud bursts should stay well-protected (far less reduction than quiet floor).
+    burst = (t >= 0.52) & (t < 0.66) | (t >= 1.52) & (t < 1.66)
+    burst_change_db = 10 * np.log10(np.mean(y[burst] ** 2) / np.mean(x[burst] ** 2))
+    assert burst_change_db > -0.35, f"musical bursts over-attenuated: {burst_change_db:.3f} dB"
+
+
 def test_invalid_audio_rejected():
     for x in [np.array([np.nan]), np.array([np.inf]), np.zeros((10, 3)), np.zeros(100, dtype=int)]:
         with pytest.raises(ValueError):

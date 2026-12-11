@@ -17,7 +17,7 @@ FFT_SIZE = 2048
 HOP = 512
 BLOCK_SECONDS = 8.0
 CONTEXT_SECONDS = 1.5
-CONFIDENCE_THRESHOLD = 0.55
+CONFIDENCE_THRESHOLD = 0.45
 MIN_SECONDS = 0.75
 
 
@@ -70,24 +70,34 @@ def _spectral_mask(spectra, f, sr, amount, low_hz, high_hz, cap_db):
         energy = np.mean(p, axis=0)
         flatness = np.exp(np.mean(np.log(np.maximum(p, 1e-24)), axis=0)) / np.maximum(energy, 1e-24)
         spectral_peak = np.max(p, axis=0) / np.maximum(energy, 1e-24)
-        p20 = ndimage.percentile_filter(energy, 20, size=neighborhood, mode="nearest")
-        p80 = ndimage.percentile_filter(energy, 80, size=neighborhood, mode="nearest")
-        stability = np.clip((p20 / np.maximum(p80, 1e-24) - 0.35) / 0.4, 0, 1)
+        p15 = ndimage.percentile_filter(energy, 15, size=neighborhood, mode="nearest")
+        p50 = ndimage.percentile_filter(energy, 50, size=neighborhood, mode="nearest")
+        # Floor persistence: compare quiet-floor p15 against median p50 so musical
+        # bursts in the top half do not mask an underlying steady hiss floor, while
+        # pure bursty sounds (cymbals/sibilance) still have p15 << p50 -> stability = 0.
+        stability = np.clip((p15 / np.maximum(p50, 1e-24) - 0.25) / 0.40, 0, 1)
         level = np.sqrt(energy)
         flux = np.zeros_like(level)
         flux[1:] = np.sqrt(np.mean(np.maximum(np.diff(m, axis=1), 0) ** 2, axis=0)) / np.maximum(level[:-1], 1e-12)
         onset = np.zeros_like(level)
         onset[1:] = np.maximum(10 * np.log10(np.maximum(energy[1:], 1e-24) / np.maximum(energy[:-1], 1e-24)), 0)
-        transient = np.maximum(np.clip((onset - 1.0) / 4.0, 0, 1), np.clip((flux - 0.65) / 0.5, 0, 1))
+        transient = np.maximum(np.clip((onset - 2.0) / 4.0, 0, 1), np.clip((flux - 0.65) / 0.5, 0, 1))
         transient = ndimage.maximum_filter1d(transient, protect_frames, mode="nearest")
         correlation = _local_correlation(level, music_env, neighborhood)
-        musical = np.clip((correlation - 0.35) / 0.4, 0, 1)
+        # Ignore meaningless correlation when midrange has no audible energy.
+        mid_present = np.clip(music_env / np.maximum(level * 0.2, 1e-6), 0, 1)
+        musical = np.clip((correlation - 0.35) / 0.4, 0, 1) * mid_present
         confidence = (np.clip((flatness - 0.25) / 0.3, 0, 1) * stability
                       * np.clip((24 - spectral_peak) / 12, 0, 1)
                       * (1 - transient) * (1 - musical))
         confidence[energy < 1e-14] = 0
-        floor = 0.5 * ndimage.uniform_filter1d(m, neighborhood, axis=1, mode="nearest")
-        likelihood = np.clip(floor / np.maximum(m, 1e-12), 0, 1)
+        # Estimate the stationary floor spectrum using only near-floor frames so loud
+        # bursts do not bias the floor upward; then apply Wiener-like floor ratio.
+        floor_w = np.clip((3.0 - energy / np.maximum(p15, 1e-24)) / 1.5, 0, 1)
+        w_sum = ndimage.uniform_filter1d(floor_w, neighborhood, mode="nearest")
+        floor = (ndimage.uniform_filter1d(m * floor_w[None, :], neighborhood, axis=1, mode="nearest")
+                 / np.maximum(w_sum[None, :], 1e-6))
+        likelihood = np.clip(1.25 * floor / np.maximum(m, 1e-12), 0, 1)
         local_spectrum = ndimage.median_filter(m, size=(9, 1), mode="nearest")
         tonal_guard = np.clip((3 - m / np.maximum(local_spectrum, 1e-12)) / 2, 0, 1)
         eligible = np.where(confidence >= CONFIDENCE_THRESHOLD, confidence, 0)
