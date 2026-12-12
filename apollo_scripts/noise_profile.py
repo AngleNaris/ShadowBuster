@@ -58,8 +58,16 @@ def _spectral_mask(spectra, f, sr, amount, low_hz, high_hz, cap_db):
     mag = np.sqrt(power)
     attenuation = np.zeros_like(mag)
     neighborhood = max(3, int(round(1.5 * sr / HOP)) | 1)
-    protect_frames = max(3, int(round(0.12 * sr / HOP)) | 1)
-    music_env = np.sqrt(np.sum(power[(f >= 100) & (f < 6000)], axis=0))
+    protect_frames = max(3, int(round(0.10 * sr / HOP)) | 1)
+    # Use 300-6000 Hz so low-end kick thump (100-250 Hz) does not disguise
+    # AI HF diffusion static pumping as melodic/harmonic musical correlation.
+    music_env = np.sqrt(np.sum(power[(f >= 300) & (f < 6000)], axis=0))
+    ref_4_8k = np.mean(power[(f >= 4000) & (f < 8000)], axis=0)
+    ref_9_11k = np.mean(power[(f >= 9000) & (f < 11000)], axis=0)
+    ultra_band = power[(f >= 15000) & (f < min(20000, sr / 2))]
+    ultra_e = np.mean(ultra_band, axis=0) if len(ultra_band) >= 8 else np.zeros(power.shape[1])
+    ultra_rise_db = 10 * np.log10(np.maximum(ultra_e, 1e-24) / np.maximum(ref_9_11k, 1e-24))
+    ultra_shelf = np.clip((ultra_rise_db - 2.0) / 4.0, 0, 1) * (ref_4_8k > 1e-15).astype(np.float64)
     summaries = []
     for lo in np.arange(low_hz, high_hz, 2000.0):
         hi = min(lo + 2000, high_hz)
@@ -70,34 +78,62 @@ def _spectral_mask(spectra, f, sr, amount, low_hz, high_hz, cap_db):
         energy = np.mean(p, axis=0)
         flatness = np.exp(np.mean(np.log(np.maximum(p, 1e-24)), axis=0)) / np.maximum(energy, 1e-24)
         spectral_peak = np.max(p, axis=0) / np.maximum(energy, 1e-24)
+        p10 = ndimage.percentile_filter(energy, 10, size=neighborhood, mode="nearest")
         p15 = ndimage.percentile_filter(energy, 15, size=neighborhood, mode="nearest")
+        p25 = ndimage.percentile_filter(energy, 25, size=neighborhood, mode="nearest")
         p50 = ndimage.percentile_filter(energy, 50, size=neighborhood, mode="nearest")
-        # Floor persistence: compare quiet-floor p15 against median p50 so musical
-        # bursts in the top half do not mask an underlying steady hiss floor, while
-        # pure bursty sounds (cymbals/sibilance) still have p15 << p50 -> stability = 0.
-        stability = np.clip((p15 / np.maximum(p50, 1e-24) - 0.25) / 0.40, 0, 1)
+        # Floor persistence: combine lower-tail flatness (p10/p25) with floor-to-median
+        # ratio (p15/p50) so a continuous hiss floor underneath louder musical phrases
+        # is still recognized, while isolated bursts decaying to silence (cymbals,
+        # sibilance) keep p10/p25 ~ 0 -> stability = 0.
+        floor_present = (p15 > 1e-16).astype(np.float64)
+        median_stab = np.clip((p15 / np.maximum(p50, 1e-24) - 0.25) / 0.40, 0, 1)
+        tail_stab = np.clip((p10 / np.maximum(p25, 1e-24) - 0.22) / 0.33, 0, 1)
+        stability = np.maximum(median_stab, tail_stab) * floor_present
         level = np.sqrt(energy)
+        smooth_e = ndimage.uniform_filter1d(energy, 3, mode="nearest")
         flux = np.zeros_like(level)
         flux[1:] = np.sqrt(np.mean(np.maximum(np.diff(m, axis=1), 0) ** 2, axis=0)) / np.maximum(level[:-1], 1e-12)
         onset = np.zeros_like(level)
-        onset[1:] = np.maximum(10 * np.log10(np.maximum(energy[1:], 1e-24) / np.maximum(energy[:-1], 1e-24)), 0)
-        transient = np.maximum(np.clip((onset - 2.0) / 4.0, 0, 1), np.clip((flux - 0.65) / 0.5, 0, 1))
+        onset[1:] = np.maximum(10 * np.log10(np.maximum(energy[1:], 1e-24) / np.maximum(smooth_e[:-1], 1e-24)), 0)
+        # Only protect genuine bursts rising clearly above the local median floor;
+        # random jitter inside a sustained hiss carpet is not a musical attack.
+        above_floor = np.clip((energy / np.maximum(p50, 1e-24) - 2.5) / 3.0, 0, 1)
+        transient = np.maximum(np.clip((onset - 3.5) / 4.0, 0, 1), np.clip((flux - 0.78) / 0.45, 0, 1)) * above_floor
         transient = ndimage.maximum_filter1d(transient, protect_frames, mode="nearest")
         correlation = _local_correlation(level, music_env, neighborhood)
         # Ignore meaningless correlation when midrange has no audible energy.
         mid_present = np.clip(music_env / np.maximum(level * 0.2, 1e-6), 0, 1)
         musical = np.clip((correlation - 0.35) / 0.4, 0, 1) * mid_present
-        confidence = (np.clip((flatness - 0.25) / 0.3, 0, 1) * stability
-                      * np.clip((24 - spectral_peak) / 12, 0, 1)
-                      * (1 - transient) * (1 - musical))
-        confidence[energy < 1e-14] = 0
-        # Estimate the stationary floor spectrum using only near-floor frames so loud
-        # bursts do not bias the floor upward; then apply Wiener-like floor ratio.
-        floor_w = np.clip((3.0 - energy / np.maximum(p15, 1e-24)) / 1.5, 0, 1)
+        flat_score = np.clip((flatness - 0.25) / 0.3, 0, 1)
+        peak_score = np.clip((24 - spectral_peak) / 12, 0, 1)
+        floor_conf = flat_score * stability * peak_score * (1 - transient) * (1 - musical)
+
+        # Path 2: Ultrasonic rising AI diffusion noise shelf (>= 10 kHz).
+        # Natural instruments roll off above 9-11 kHz; only when 15-20 kHz rises
+        # anomalously ABOVE 9-11 kHz (ultra_shelf > 0) AND this band rises above
+        # 4-8 kHz with a flat, non-tonal spectrum (not isolated bursts, not 1:1 AM
+        # lock) do we treat pumped high-band static as noise.
+        hump_conf = np.zeros_like(floor_conf)
+        if lo >= 10000.0:
+            vs_4_8 = 10 * np.log10(np.maximum(energy, 1e-24) / np.maximum(ref_4_8k, 1e-24))
+            vs_9_11 = 10 * np.log10(np.maximum(energy, 1e-24) / np.maximum(ref_9_11k, 1e-24))
+            band_rise = np.clip((vs_4_8 - 3.0) / 5.0, 0, 1)
+            shelf_evidence = np.maximum(ultra_shelf, np.clip((vs_9_11 - 2.0) / 4.0, 0, 1)) if lo >= 12000.0 else ultra_shelf
+            not_locked = np.clip((0.88 - correlation) / 0.25, 0, 1)
+            hump_conf = flat_score * peak_score * band_rise * shelf_evidence * not_locked * floor_present
+
+        confidence = np.maximum(floor_conf, hump_conf)
+        confidence[energy < 1e-16] = 0
+        # Estimate the sustained noise floor spectrum from frames at or below local
+        # median p50 so short loud bursts do not pull the floor upward, while sustained
+        # hiss carpets (even slowly varying ones) receive full Wiener floor likelihood.
+        floor_w = np.clip((2.5 - energy / np.maximum(p50, 1e-24)) / 1.2, 0, 1)
         w_sum = ndimage.uniform_filter1d(floor_w, neighborhood, mode="nearest")
         floor = (ndimage.uniform_filter1d(m * floor_w[None, :], neighborhood, axis=1, mode="nearest")
                  / np.maximum(w_sum[None, :], 1e-6))
-        likelihood = np.clip(1.25 * floor / np.maximum(m, 1e-12), 0, 1)
+        floor_like = np.clip(1.35 * floor / np.maximum(m, 1e-12), 0, 1)
+        likelihood = np.maximum(floor_like, hump_conf[None, :])
         local_spectrum = ndimage.median_filter(m, size=(9, 1), mode="nearest")
         tonal_guard = np.clip((3 - m / np.maximum(local_spectrum, 1e-12)) / 2, 0, 1)
         eligible = np.where(confidence >= CONFIDENCE_THRESHOLD, confidence, 0)
@@ -139,7 +175,9 @@ def constrain_noise_delta(mix, delta, sr, low_hz=8000.0, high_hz=20000.0,
 
     The triangle bound limits removed band RMS; the quadratic upper bound stops
     cancellation between stems from turning individual cuts into a mix boost.
-    This is not a true-peak limiter or a perceptual air/presence guarantee.
+    Sample-peak protection uses a smooth channel-linked local dip around only
+    samples that would exceed the original peak, so one unrelated bass/vocal
+    peak sample never vetoes an entire song's high-band denoising.
     """
     validate_noise_options(sr, 1, low_hz, high_hz, max_attenuation_db)
     _, x = _audio(mix)
@@ -151,24 +189,61 @@ def constrain_noise_delta(mix, delta, sr, low_hz=8000.0, high_hz=20000.0,
     if e0 > 0 and ed > 0 and cross < 0 and max_attenuation_db > 0:
         alpha = min(1.0, -2 * cross / ed,
                     (1 - 10 ** (-max_attenuation_db / 20)) * math.sqrt(e0 / ed))
-        peak = float(np.max(np.abs(x)))
-        for start in range(0, len(x), 65536):
-            a, b = x[start:start + 65536], d[start:start + 65536]
-            pos, neg = b > 0, b < 0
-            if np.any(pos):
-                alpha = min(alpha, float(np.min((peak - a[pos]) / b[pos])))
-            if np.any(neg):
-                alpha = min(alpha, float(np.min((-peak - a[neg]) / b[neg])))
         alpha = max(0.0, alpha)
-    accepted = np.asarray(delta) * alpha
-    e1 = max(0.0, e0 + 2 * alpha * cross + alpha * alpha * ed)
-    return accepted, {"admitted_delta_gain": float(alpha),
-                      "applied": bool(alpha > 0 and np.any(accepted)),
+
+    if alpha == 0.0:
+        accepted = np.zeros_like(delta)
+        e1 = e0
+        admitted_gain = 0.0
+    else:
+        peak = float(np.max(np.abs(x)))
+        scaled = d.astype(np.float64, copy=False) * alpha
+        # Check if any sample exceeds peak; if so, apply a smooth channel-linked local
+        # guard (always <= exact per-sample safe scale) rather than zeroing the whole track.
+        dip = np.zeros(len(x), dtype=np.float64)
+        has_over = False
+        for start in range(0, len(x), 65536):
+            a = x[start:start + 65536]
+            b = scaled[start:start + 65536]
+            over = np.abs(a + b) > peak
+            if np.any(over):
+                has_over = True
+                loc = np.ones_like(a, dtype=np.float64)
+                pos = over & (b > 0)
+                neg = over & (b < 0)
+                if np.any(pos):
+                    loc[pos] = np.clip((peak - a[pos]) / b[pos], 0.0, 1.0)
+                if np.any(neg):
+                    loc[neg] = np.clip((-peak - a[neg]) / b[neg], 0.0, 1.0)
+                dip[start:start + 65536] = 1.0 - np.min(loc, axis=1)
+        if not has_over:
+            accepted = np.asarray(delta) * alpha
+            e1 = max(0.0, e0 + 2 * alpha * cross + alpha * alpha * ed)
+            admitted_gain = float(alpha)
+        else:
+            half = max(2, int(round(0.002 * sr)))
+            dilated = ndimage.maximum_filter1d(dip, size=2 * half + 1, mode="nearest")
+            smooth_dip = ndimage.uniform_filter1d(dilated, size=half, mode="nearest")
+            s_smooth = 1.0 - np.clip(np.maximum(dip, smooth_dip), 0.0, 1.0)
+            guarded = scaled * s_smooth[:, None]
+            _, ed2, cross2 = band_delta_stats(x, guarded, sr, low_hz, high_hz)
+            beta = 0.0
+            if ed2 > 0 and cross2 < 0:
+                beta = min(1.0, -2 * cross2 / ed2,
+                           (1 - 10 ** (-max_attenuation_db / 20)) * math.sqrt(e0 / ed2))
+                beta = max(0.0, beta)
+            accepted_2d = guarded * beta
+            e1 = max(0.0, e0 + 2 * beta * cross2 + beta * beta * ed2)
+            admitted_gain = float(alpha * beta * np.mean(s_smooth))
+            accepted = (accepted_2d[:, 0] if np.asarray(delta).ndim == 1 else accepted_2d).astype(np.asarray(delta).dtype)
+
+    return accepted, {"admitted_delta_gain": admitted_gain,
+                      "applied": bool(admitted_gain > 0 and np.any(accepted)),
                       "band_energy_change_db": _db_ratio(e1, e0),
                       "max_attenuation_db": float(max_attenuation_db),
                       "measurement": "4th-order causal Butterworth band-pass, channel-summed energy",
                       "peak_policy": "denoise delta cannot increase mix sample peak",
-                      "reason": "accepted" if alpha > 0 else "no_safe_delta"}
+                      "reason": "accepted" if admitted_gain > 0 and np.any(accepted) else "no_safe_delta"}
 
 
 def adaptive_denoise(x, sr, amount=0.0, low_hz=8000.0, high_hz=20000.0,

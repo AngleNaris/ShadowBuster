@@ -24,7 +24,7 @@ from audio_metrics import (quality_report_path, quality_summary, read_quality_re
                            write_quality_report)
 # 应用版本号（单一来源）：设置界面显示 / 打包与安装器读取。
 # 与 packaging/installer.iss 的 MyAppVersion 保持一致（tests/test_app_version.py 有同步校验）。
-APP_VERSION = "1.6.23"
+APP_VERSION = "1.6.24"
 GPU_ENV_VERSION = "1.6.11"
 
 # ── 处理默认值单一来源（开发规格 v2 §5.2/§12.1，P0-03；ENG-01）──────────
@@ -603,7 +603,7 @@ AUDIO_FORMAT_VERSION = "f32-internal-1"
 # 限制器 10 ms 预读 + 10 ms 线性起始斜坡，真峰天花板 −1.0 dBTP，抖动固定种子。
 # v10 起（2026-11-09）：扩宽按原 Side 的相位参考削弱局部反向增量。
 # 进入缓存身份（§16.5：新引擎不与旧缓存混用）。
-DSP_ENGINE_VERSION = "dsp-v13-20261211"
+DSP_ENGINE_VERSION = "dsp-v14-20261212"
 
 
 def ffmpeg_convert(src, dst, sr=44100, subtype="FLOAT", cancel=None):

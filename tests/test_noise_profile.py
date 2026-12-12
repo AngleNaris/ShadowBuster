@@ -162,6 +162,65 @@ def test_steady_hiss_under_musical_bursts_is_detected_and_cleaned():
     assert burst_change_db > -0.35, f"musical bursts over-attenuated: {burst_change_db:.3f} dB"
 
 
+def test_hiss_floor_under_sustained_musical_phrases_is_cleaned():
+    # Even when louder musical phrases occupy >50% of a 1.5s window (pulling p50 well
+    # above p15 so p15/p50 < 0.25), lower-tail persistence (p10/p25) must still detect
+    # and clean the continuous hiss floor in the gaps between phrases.
+    t = np.arange(4 * SR) / SR
+    floor_hiss = hiss(seconds=4, seed=41) * 0.15
+    phrase_env = np.zeros_like(t)
+    for start in (0.15, 1.65, 3.15):
+        phrase_env += np.where((t >= start) & (t < start + 0.95), 1.0, 0.0)
+    phrases = (hiss(seconds=4, seed=67) * 0.8 + sine(880, seconds=4)) * phrase_env
+    x = floor_hiss + phrases
+    report = {}
+    y = noise.adaptive_denoise(x, SR, amount=0.8, report=report)
+    assert report['applied'], report
+    gap = ((t >= 1.18) & (t < 1.58)) | ((t >= 2.68) & (t < 3.08))
+    sos = signal.butter(4, [10000, 18000], btype='bandpass', fs=SR, output='sos')
+    xb = signal.sosfiltfilt(sos, x)[gap]
+    yb = signal.sosfiltfilt(sos, y)[gap]
+    gap_change_db = 10 * np.log10(np.mean(yb ** 2) / np.mean(xb ** 2))
+    assert gap_change_db < -1.0, f"quiet gap hiss barely cleaned: {gap_change_db:.3f} dB"
+
+
+def test_rising_ultrasonic_ai_diffusion_shelf_is_attenuated():
+    # Physically impossible rising ultrasonic shelf (15-20 kHz much louder than 4-8 kHz
+    # and 9-11 kHz) pumping gently with a low-frequency kick must be cleaned.
+    rng = np.random.default_rng(91)
+    t = np.arange(4 * SR) / SR
+    raw_n = rng.normal(size=len(t))
+    mid_bed = signal.sosfiltfilt(signal.butter(4, [4000, 8000], btype='bandpass', fs=SR, output='sos'), raw_n) * 0.002
+    base_hi = signal.sosfiltfilt(signal.butter(4, [9000, 11000], btype='bandpass', fs=SR, output='sos'), raw_n) * 0.004
+    ultra = signal.sosfiltfilt(signal.butter(4, [14500, 19500], btype='bandpass', fs=SR, output='sos'), raw_n) * 0.035
+    kick = 0.25 * np.sin(2 * np.pi * 90 * t) * (0.4 + 0.6 * np.exp(-((t % 0.5) / 0.08)))
+    pump = 0.55 + 0.45 * np.exp(-((t % 0.5) / 0.14))
+    x = kick + mid_bed + (base_hi + ultra) * pump
+    report = {}
+    y = noise.adaptive_denoise(x, SR, amount=1.0, report=report)
+    assert report['applied'], report
+    sos = signal.butter(4, [15000, 19500], btype='bandpass', fs=SR, output='sos')
+    change_db = 10 * np.log10(np.mean(signal.sosfiltfilt(sos, y) ** 2) / np.mean(signal.sosfiltfilt(sos, x) ** 2))
+    assert change_db < -1.5, f"rising ultrasonic AI shelf not sufficiently attenuated: {change_db:.3f} dB"
+
+
+def test_constrain_noise_delta_single_peak_sample_does_not_veto_whole_track():
+    # A single unrelated low-frequency peak sample where sign(delta) == sign(x) must
+    # trigger only a local smooth guard around that peak, never vetoing the whole track.
+    h = hiss(seconds=3, seed=29)
+    x = np.column_stack((h, h))
+    peak_idx = SR  # 1.0s
+    x[peak_idx, 0] = 0.85
+    delta = -0.35 * np.column_stack((h, h))
+    # Force same sign as x at the global peak sample.
+    delta[peak_idx, 0] = 0.02
+    accepted, rep = noise.constrain_noise_delta(x, delta, SR, max_attenuation_db=6.0)
+    assert rep['applied'], rep
+    assert rep['admitted_delta_gain'] > 0.95, rep
+    assert rep['band_energy_change_db'] < -2.5, rep
+    assert np.max(np.abs(x + accepted)) <= np.max(np.abs(x)) + 1e-12
+
+
 def test_invalid_audio_rejected():
     for x in [np.array([np.nan]), np.array([np.inf]), np.zeros((10, 3)), np.zeros(100, dtype=int)]:
         with pytest.raises(ValueError):

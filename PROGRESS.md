@@ -2,6 +2,10 @@
 
 > 最近发布验证：2026-12-09｜上次全仓盘点：2026-12-07｜盘点依据：Git 提交历史（至 `2ba93e7` / `v1.6.19`）、权威源码、`packaging/release-audit/` 验收记录与 `docs/analysis/` 实证文档。本文档不包含任何未实测的乐观宣称，供 **Starcode** 接入后直接无缝接管。
 
+## 2026-12-12 自适应高频降噪算法深度修复（v1.6.24）
+
+针对 Suno/AI 音乐实曲高频底噪与伴随式扩散静噪（`10–20 kHz`）降噪失效问题完成四项修复并更新引擎缓存版本至 `dsp-v14-20261212`：`apollo_scripts/noise_profile.py` 在 `constrain_noise_delta` 中将全局单峰值样本否决改为声道联动 `~2 ms` 平滑局部峰值保护（消除约半数真实分轨/混音被 `admitted_delta_gain=0` 误杀的问题）；`_spectral_mask` 引入下尾平坦度 `p10/p25` 与局部中位基底 `p50` 估计（静音门限放宽至 `1e-16`），将相关性包络收窄至 `300–6000 Hz` 避免低频底鼓串扰，并新增针对 `15–20 kHz` 相对 `9–11 kHz` / `4–8 kHz` 异常上翘的 AI 扩散噪棚定向识别；`tests/test_noise_profile.py` 补齐 3 项回归测试，全仓 886 项 pytest 全绿。
+
 ## 2026-12-11 母带削波过载与高频嘶声四项算法修复（v1.6.23）
 
 修复实曲听测发现的高频嘶声、副歌毛刺与超低频破音：`mastering/loud.py` 调整 ZL Limiter 为 `lookahead=10 ms / recovery=300 ms / attack=20 ms / release=400 ms`，下调默认 `soft_clip_db`（`loud=0.8`、其余 `0.6`），收紧全曲与 10 秒窗口 GR 预算并新增软削波比例上限（全曲 / 10 秒窗口）；`mastering/density.py` 低频带改为 `15 ms / 150 ms` 并增加 260 Hz 零相位 4 阶低通消除高次谐波泄漏；`apollo_scripts/ambience_width.py` 为全通扩散（5.5–9.5 kHz）和 Side 增益（8–15 kHz）加入余弦高频滚降；`apollo_scripts/noise_profile.py` 改用 `p15/p50` 底噪持久度与近底噪帧加权底噪谱估计并增加中频相关性门控。
