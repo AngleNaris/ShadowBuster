@@ -112,7 +112,7 @@ RTX 5060 Ti、44.1 kHz、无参考曲，同一段 18 秒音乐重复三次组成
 
 | 编号 | 类别 | 现状描述 | 影响范围 | 证据位置 |
 | --- | --- | --- | --- | --- |
-| **TD-01** | 打包 / Shadow Manager | `origin/feat/shadow-manager` 分支上的 `packaging/package_manager.ps1`（Zip64 打包）与 `scripts/release.ps1`（双轨发布）尚未合入 `main`（该分支停留在 `v1.6.17` 基底，未包含 `v1.6.18`/`v1.6.19` 的共振 v13 与 Manager 互操作更新） | Shadow Manager 自动化打包与双轨发布流程 | `git log origin/feat/shadow-manager` |
+| **TD-01** | 打包 / Shadow Manager | 1.6.25 已实现独立安装器与 Manager 单包双轨构建。自检读取应用版本，便携包内置 CPU 运行时。 | 版本清单由构建产物生成，线上状态以签名目录为准 | [发布流程](docs/BUILD.md) |
 | **TD-02** | 母带架构退场 | 仅“显式 `styled` 且无参考”的旧预置风格仍依赖遗留 `Soren_src`（`packaging/soren_core.py`、`soren_original.py`、joblib/sklearn/cryptography 模型），独立母带全面替代后的**旧 Soren 退场与依赖清理批次**尚未执行 | 安装包体积（`Soren_src` ~1 GB）与维护双引擎复杂度 | [`docs/WORKSPACE.md`](docs/WORKSPACE.md) / [`docs/RUNTIME_DEPENDENCIES.md`](docs/RUNTIME_DEPENDENCIES.md) |
 | **TD-03** | 文档/版本同步细节 | `README.md` 正文与 `docs/BUILD.md` 部分段落仍保留早期 v1.6.11/v1.6.14 与“四轨分离 / Soren 母带”的旧概述（且 `ui/index.html` 中低频旋钮初始静态 `<output>` 占位文本如 `+6 dB / +2 dB / 30%` 依赖 `app.js` 启动水合覆盖为实际默认 `2 / 3 / 0.4 / 0.2`） | 新人/自动化静态阅读时可能产生认知偏差 | [`README.md`](README.md) / [`docs/BUILD.md`](docs/BUILD.md) / [`ui/index.html`](ui/index.html) |
 | **TD-04** | DSP 算法已知边界 | ① `bass_enhance.py` 自动清晰度为全曲静态 285/800 Hz EQ，无法处理局部短段浑浊；② Kick/Bass 侧链对无 1–3 kHz click 的软底鼓/808 属于证据不足跳过；③ `htdemucs_6s` 分离残差较四轨大 8–10 dB 且吉他/合成器可能串音；④ 65 Hz Sub 低架标定与饱和 180–500 Hz 启发式预算尚缺系统性四类素材听感验收 | 特定曲风（808/EDM/稀疏编曲）下的效果上限 | [`docs/analysis/dsp_open_source_comparison_20261105.md`](docs/analysis/dsp_open_source_comparison_20261105.md) / [`docs/CLI.md`](docs/CLI.md) |
@@ -129,10 +129,7 @@ RTX 5060 Ti、44.1 kHz、无参考曲，同一段 18 秒音乐重复三次组成
 
 ### P0 — 近期直接影响交付与生态协作
 
-1. **评估并整合 Shadow Manager 双轨打包链路（TD-01）**
-   - 绑定文档：[`docs/modules/cli-runtime-packaging.md`](docs/modules/cli-runtime-packaging.md)
-   - 目标：将 `origin/feat/shadow-manager` 上的 `packaging/package_manager.ps1` 与 `scripts/release.ps1` 基于 `v1.6.19`（含 `demucs_shared.py`、`panel_presets.py`、共振 v13）重新对齐并合入 `main`，统一独立安装版与 Shadow Manager Zip64 包双轨产出及探针验收。
-2. **完成 Agent CLI 与桌面草稿端到端联调验收**
+1. **完成 Agent CLI 与桌面草稿端到端联调验收**
    - 绑定文档：[`docs/modules/cli-runtime-packaging.md`](docs/modules/cli-runtime-packaging.md)
    - 目标：在 Manager 注入 `SHADOW_RUNTIME_GPU_PYTHON` + `SHADOW_RUNTIME_FFMPEG` 的真实场景下，补齐 `--cli draft`、`--cli inspect`、`--cli preset` 与 `--preset-slot` 联调回归，确认跨进程缓存命中与 SQLite 并发安全。
 

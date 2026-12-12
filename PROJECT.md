@@ -198,8 +198,7 @@ bash packaging/make_dmg.sh             # → dist/ShadowBuster-<ver>-macOS-arm64
   - `SHADOW_RUNTIME_FFMPEG`：优先采用 Shadow Manager 选定的共享 FFmpeg（`ff5a85b`）。
   - `SHADOW_RUNTIME_GPU_PYTHON`：优先采用 Manager 选定的共享 GPU Python（经 `gpu_env.validate_runtime` 校验），并在该路径下使用 `apollo_scripts/demucs_shared.py` 执行浮点保真的 Demucs 分离（`e3e5437`）。
   - 共享 SQLite 预设（`--cli preset`）、缓存控制（`--cli cache`）、音频检测（`--cli inspect`）与草稿准备（`--cli draft`）已完整合入 `main`（`67344d2`）。
-- **尚未合入 `main` 的 Shadow Manager 打包脚本**：
-  - 远端分支 `origin/feat/shadow-manager`（基于 `v1.6.17` 提交 `b772860`、`304f28d`）包含 `packaging/package_manager.ps1`（Zip64 打包器）与 `scripts/release.ps1`（双轨发布脚本），**当前 `main` 工作树中不存在这两个文件**；如需启用 Shadow Manager 统一打包入口，需在 Starcode 接管后按 `v1.6.19` 基线评估移植/合入（详见 [`PROGRESS.md`](PROGRESS.md)）。
+- **Shadow Manager 便携包（1.6.25 起）**：`packaging/make_manager_package.py` 生成内置 CPU 运行时的单一应用包与 `shadow-release.json`。安装前后探针及签发流程见 [Windows 发布指南](docs/BUILD.md)。
 
 ---
 

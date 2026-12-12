@@ -124,7 +124,8 @@
 - 权威脚本：`packaging/runtime_sync_macos.sh`、`packaging/build_macos.sh`、`ShadowBuster_macos.spec`、`packaging/make_icns.sh`、`packaging/make_dmg.sh`（显式 `size="3g"` 防 `dmgbuild` ENOSPC）。
 - 需准备离线 wheels（含 `pedalboard==0.9.26`）与 macOS 版 `ZL Compressor.vst3` / `ZL Limiter.vst3`；当前开源态不做 Developer ID 签名公证；近期版本尚未在 macOS 实机完成全链路复验（见 [`PROGRESS.md`](../../PROGRESS.md) TD-05）。
 
-### 4.3 Shadow Manager 双轨打包分支现状
+### 4.3 Shadow Manager 便携分发
 
 - **已落地 `main`（v1.6.19）**：`SHADOW_RUNTIME_FFMPEG`、`SHADOW_RUNTIME_GPU_PYTHON`、`demucs_shared.py`、共享 SQLite 预设与完整 Agent CLI（`inspect / draft / preset / cache`）。
-- **尚未合入 `main`**：远端分支 `origin/feat/shadow-manager`（停留在 `v1.6.17` 基底，提交 `b772860`、`304f28d`）新增了 `packaging/package_manager.ps1`（Zip64 Manager 分发包）与 `scripts/release.ps1`（双轨统一发布脚本）。Starcode 接管后如需启用 Manager Zip64 打包轨道，需以 `main`（`v1.6.19+`）为基底 cherry-pick/重整并补齐探针回归。
+- 自 1.6.25 起，`shadow_probe.py` 在加载 Qt 前处理 `--shadow-version --json` 和 `--shadow-self-test --json`。自检只使用应用同级 CPU 运行时，必需检查失败返回 1。报告通过标准输出或 `SHADOW_PROBE_REPORT_FILE` 传回。
+- `packaging/make_manager_package.py` 从同一套构建产物生成内置运行时的便携 ZIP 和两层清单。安装器仍独立发布。详见 [Windows 发布流程](../BUILD.md)。

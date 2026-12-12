@@ -9,6 +9,10 @@ if sys.platform == "darwin" and getattr(sys, "frozen", False):
     # External Python workers import source files from the sealed Resources directory.
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
+if __name__ == "__main__" and sys.argv[1:2] in (["--shadow-self-test"], ["--shadow-version"]):
+    from shadow_probe import main as probe_main
+    raise SystemExit(probe_main(sys.argv[1:]))
+
 if __name__ == "__main__" and any(arg in sys.argv[1:] for arg in ("--cli", "--help", "--version")):
     from processing_cli import main as cli_main
     raise SystemExit(cli_main())

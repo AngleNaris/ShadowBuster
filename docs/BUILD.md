@@ -111,6 +111,14 @@ powershell -File packaging\build_gpu_env.ps1
 2. 跑完三步构建 + `install_test.ps1 -Version <ver>`。
 3. 计算安装器大小与 SHA-256，写入 `packaging/release-audit/release-notes-<ver>.md`。
 4. 提交发布提交 → 打 tag `v<ver>` → 推送分支与 tag。
-5. `gh release create v<ver> packaging\out\ShadowBuster-Setup-<ver>.exe --title ... --notes-file ...`。
+5. 自 1.6.25 起，推送前先按下节在发布提交上生成并验证 Manager 资产。推送通过后用 `gh release create` 和 `--verify-tag` 上传本次版本目录内的安装包、全部分卷、`shadow-release.json`、`SHA256SUMS.txt`，用发布验收说明作正文。已发布标签及附件不可覆盖。
+
+## Shadow Manager 便携包
+
+使用 Windows Python 3.12，从干净的发布提交运行 `python packaging/make_manager_package.py <隔离构建根目录> packaging/out/v<ver>`。构建根目录须含本次源码、外壳、CPU 运行时、许可文件和已验收的安装器。输出目录须为新目录。脚本将完整 ZIP 留在隔离构建根目录，在版本目录内生成实际发布资产。清单记录实际提交、构建时间、文件大小和哈希，不在 Git 中维护静态副本。
+
+- Manager 使用单个必装 `app` 包。ZIP 根包含 `package-manifest.json`，程序位于 `payload/app/ShadowBuster.exe`，CPU 运行时位于同级 `runtime`。按清单顺序拼接分卷，逐卷及整包验证 SHA-256，并按内层清单复核解压内容。
+- 分别在独立安装目录和解压后的 `payload/app` 执行 `ShadowBuster.exe --shadow-self-test --json`，90 秒内须退出 0，报告 `productId=shadowbuster`、当前版本及 `ok=true`。可设 `SHADOW_PROBE_REPORT_FILE` 为不存在的报告路径。另验收离线四轨、六轨实际加载和冻结 GUI。
+- 回下载公开资产并校验。若稳定目录尚未更新，使用中央 `catalog-ingest.yml` 的 `exact_app` 模式，指定本仓、标签、stable 和当前目录仓库主分支完整提交 `expected_base`。应用模式不传 `expected_sequence`。验证签名、序号递增及仅指定产品更新。签名由受保护的中央环境完成。
 
 历史版本的验证记录与哈希见 `packaging/release-audit/` 各版本说明与 [`archive/DEPLOY-2025-validated.md`](archive/DEPLOY-2025-validated.md)。
