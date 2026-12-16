@@ -2,6 +2,20 @@
 
 > 本文档是 **ShadowBuster** 接入 **Starcode** 工作流的项目总览与唯一事实导航入口（SSOT）。所有架构边界、参数默认值、模块契约、KFL 视觉基线与构建红线均严格对齐当前代码库事实，并无损索引既有权威文档与历史实证记录。
 
+## 正式交付规则
+
+取消 Solo 豁免。所有代码变更，包括测试、脚本、配置、CI、修复和发布，必须执行正式 Starcode workflow。保留五模式入口用于相应活动，Solo 与任务交接都不能授权绕过验收。只读检查不产生代码变更。历史提交不补签。
+
+1. Windows 从仓库根使用 `.\starcode.cmd`，默认读取用户目录下的 `.codex/skills/starcode`，其他安装位置通过 `STARCODE_HOME` 指向同一便携包根目录。优先用项目 .venv，保证探针和 proof 复核使用同一解释器。会话开始核对版本、自检、简要状态并复用已有身份及 TaskRef。
+2. 用 `.\starcode.cmd project-map` 获取 Git 索引中的原文路径、工作区摘要及项目画像。新增文档先 git add。PROJECT.md 导航，PROGRESS.md 记录进度，README.md 说明运行和验证。真实入口为 Python + PySide6 / QtWebEngine 桌面壳、QWebChannel、ui/ Web UI 及无头 CLI。
+3. 新任务运行 `workflow create star "<目标>" --delivery`，显式传递本人的 session、client 和变更所需的最新 revision。需求确认、模块计划及 TODO、文件范围、执行批准全部落实后再改代码。交付计划与回执使用同一份 docs/ 模块文档。见[首单](docs/starcode-delivery.md)。
+4. 运行完整 pytest。逐组件、逐状态从 `workflow delivery <TaskRef> inspect --json` 取得 head 和 subject.contentDigest。将 adapter 设为 pytest，连同 head、changeDigest、component、state 写入本地 JSON，运行 `probe-tests --file <路径> --json`。0.6.13 的超时为 60 秒。针对性运行可在子进程的 PYTEST_ADDOPTS 指定测试文件，随回执另记选择范围，不能冒称全量。UI 按实改范围编写 KFL 清单，执行 probe-kfl 并目检每态不同的 PNG。现有 `.\starcode.cmd probe-ui` 只验收首屏和打开设置，使用本地页面副本加动画结束观测脚本，不模拟 Qt 桥或 GPU 数据。
+5. delivery verify / confirm 登记实际验收，独立代理审查完整变更和证据，登记 review。修复后复验。同步交付记录并本地提交，由不同 actor 的专属审查会话提交绑定最终 HEAD 与内容摘要的 proof。check 通过再 complete。同机审查仅证明会话分离。原始回执留在 .starcode/local/，不得将私有账本上传 CI。
+6. 候选分支合并前执行 `.\starcode.cmd gate <TaskRef>`。它检查已完成的 policy 3、独立复审、当前 HEAD 的 proof 和 CLI 实时验收结果。设置本仓库 `git config --local core.hooksPath .githooks` 并为推送指定 STARCODE_TASK_REF。先核对已有 hooks。Windows 本地 pre-push 拒绝未验收提交。Git 快进合并不触发 pre-merge-commit，远端应将 Starcode 的 regression、approval 均设为必需检查，禁止直接写 main。
+7. 远端没有本地账本。授权维护者核对 gate 成功后，将单行输出 `TaskRef@完整SHA` 设置为 Actions 仓库变量 STARCODE_DELIVERY，再运行对应 PR 检查。缺失或 SHA 不符均失败。该变量是维护者对单个候选提交的批准声明，不能提供加密证明。合并产生新 SHA 时需另行核验。未经授权不推送或改远端规则。
+
+**上游待改** 0.6.13 的 documents 扫描硬限 2 万项，未按 Git 忽略规则过滤，context index 的声明文档仅发现 docs/。原生画像未识别 PySide6 与 ui/。建议支持 Git 源文件过滤、根文档和桌面框架声明、项目级强制 policy 3、pytest 选择参数与超时回执、可隔离验证的 CI 证明。项目入口补充这些上下文，保留原生输出与托管标记。
+
 ## 1. 项目定位与当前基线
 
 **ShadowBuster**（“击碎暗影 · 重塑声浪”）是面向 AI 生成音乐与有损音频的本地化修复、分轨增强与母带定版工坊，提供桌面工作台（PySide6 + QtWebEngine）与无头 Agent CLI 两套入口，核心目标是将发闷、发糊或频带残缺的音频经过**高频重建 → 六轨分离 → 分轨增强（低频/鼓/声场/可选吉他与合成器/人声）→ 母带前卫生滤波 → 独立母带定版**串成一条可取消、可缓存复用、可量化审计的离线音频处理链路。

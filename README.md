@@ -106,6 +106,8 @@ iscc packaging\installer.iss
 
 ## 验证
 
+所有代码变更均须执行 Starcode 正式 workflow，取消 Solo 豁免。Windows 统一入口为 `.\starcode.cmd`。先运行 `.\starcode.cmd project-map`，按[项目交付规则](PROJECT.md#正式交付规则)取得计划批准。合并前运行 `.\starcode.cmd gate <TaskRef>`。
+
 ```powershell
 python -m pytest tests\ -q
 ```

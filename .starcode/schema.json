@@ -8,9 +8,10 @@
   "activatedAt": "2026-12-07T14:52:14.980Z",
   "legacyBaseline": null,
   "managedAdapters": {
+    "claude-code": "3",
     "codex": "3"
   },
-  "lastOperationId": "01M98FVEFAE89N9R9XZEYTZFT2",
+  "lastOperationId": "01M9ZVK931N34QSAX8AK55Z94E",
   "workflowPolicyDefaults": {
     "planning": 2
   }

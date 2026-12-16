@@ -1,5 +1,9 @@
 # ShadowBuster — 当前真实进度与验证基线（Starcode 接管账本）
 
+## 2026-12-17 正式交付接入
+
+取消 Solo 豁免，所有代码变更均走正式 workflow。[首个受管任务](docs/starcode-delivery.md)从 f614ab7 新增 Manager 入口与设置界面回归，未追认历史交付。验收以任务账本和独立 proof 为准。双平台、上下文和 CI 运行条件见 [PROJECT.md](PROJECT.md#正式交付规则)。本轮仅本地提交，远端必需检查待配置。
+
 > 最近发布验证：2026-12-09｜上次全仓盘点：2026-12-07｜盘点依据：Git 提交历史（至 `2ba93e7` / `v1.6.19`）、权威源码、`packaging/release-audit/` 验收记录与 `docs/analysis/` 实证文档。本文档不包含任何未实测的乐观宣称，供 **Starcode** 接入后直接无缝接管。
 
 ## 2026-12-12 自适应高频降噪算法深度修复（v1.6.24）

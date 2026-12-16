@@ -1,0 +1,30 @@
+name: Starcode
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest numpy soundfile
+      - run: python -I -m pytest -q tests/test_manager_release.py tests/test_starcode_project.py tests/test_ui_kfl_polish.py
+  approval:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require operator approval for this exact delivery
+        env:
+          RECEIPT: ${{ vars.STARCODE_DELIVERY }}
+          CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          [[ "$RECEIPT" =~ ^(local|shared):[0-9A-HJKMNP-TV-Z]{26}@([a-f0-9]{40})$ ]]
+          [[ "${BASH_REMATCH[2]}" == "$CANDIDATE" ]]

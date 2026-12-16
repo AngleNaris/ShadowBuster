@@ -36,3 +36,9 @@ Protected values: never ask for real secret values in chat or create plaintext c
 - Use the platform mode entry only as a shortcut; resolve the bounded context index first when supported.
 - No approved session or prompt hook is assumed. After a real-host spike is recorded for the active Codex, ZCode, or Kimi Code host, a verified host may provide STARCODE_HOST_SESSION_KEY; otherwise Continuity mutations require an explicit `--session`.
 <!-- starcode:continuity:codex:end -->
+
+## ShadowBuster 仓库强制规则
+
+本段优先于通用入口的默认 Solo 条款。取消 Solo 豁免，所有代码变更（含测试、脚本、CI、微调与修复）均须先创建或接续正式 /star 任务，使用 planning policy 3 和经批准的执行范围。禁止用 Solo 或 handoff 绕过门禁。只读调研可直接进行。
+
+仓库根目录统一使用 `.\starcode.cmd` 调用宿主便携包。先读 `.\starcode.cmd project-map` 与 PROJECT.md 的交付规则。执行 `workflow create star "<目标>" --delivery` 时显式传会话和客户端。需求、计划和文件范围获批后实施。真实 probe-tests、UI 的 probe-kfl 与 PNG、独立复审及其专属会话提交的 proof、check、complete 均须按适用条件完成。

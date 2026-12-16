@@ -1,0 +1,62 @@
+{
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "components": [
+    {
+      "name": "settings",
+      "states": [
+        {
+          "name": "initial",
+          "kind": "initial",
+          "route": "./index.html",
+          "actions": [{"type": "wait", "selector": "body[data-entered]"}],
+          "scopeSelector": ".topbar",
+          "assertions": [
+            {
+              "type": "visible",
+              "selector": "#btn-settings"
+            },
+            {
+              "type": "hidden",
+              "selector": "#settings-modal"
+            }
+          ],
+          "screenshot": "initial.png"
+        },
+        {
+          "name": "open",
+          "kind": "interaction",
+          "route": "./index.html",
+          "scopeSelector": "#settings-modal",
+          "modalSelector": "#settings-modal",
+          "actions": [
+            {"type": "wait", "selector": "body[data-entered]"},
+            {
+              "type": "click",
+              "selector": "#btn-settings"
+            },
+            {"type": "wait", "selector": "#settings-modal[data-opened]"}
+          ],
+          "assertions": [
+            {
+              "type": "visible",
+              "selector": "#settings-modal.open"
+            },
+            {
+              "type": "text",
+              "selector": "#settings-title",
+              "equals": "设置"
+            },
+            {
+              "type": "visible",
+              "selector": "#settings-close:focus"
+            }
+          ],
+          "screenshot": "open.png"
+        }
+      ]
+    }
+  ]
+}

@@ -16,4 +16,22 @@
 <!-- starcode:plan-baseline:end -->
 
 <!-- starcode:delivery-record:start -->
+Task: local:01M9ZVCMKA7BH5NBSN0Z5XVM48
+Plan version: 2
+Review: passed
+Verification: passed
+
+Reviewer declaration: independent
+Direction: 从 f614ab7 审查 20 个变更文件。双入口、五模式、项目导航、工作流规则与交付回归均在计划边界内，未改产品逻辑或追认历史。
+Correctness: 独立复跑 15 项回归。核对 Manager 实际入口与报告、浏览器两态实图、门禁对缺失与过期证据的拒绝。CI 需要维护者批准候选 SHA 和设置必需检查，未实跑远端。
+Proportionality: 沿用宿主 CLI、pytest 和既有 UI。项目画像和映射由项目入口补充，原生扫描限制已披露。
+Next: 同步并提交，针对最终 HEAD 执行受管探针，核对独立 proof 后再 check 和 complete。
+- AC-1: met — AGENTS.md、CLAUDE.md 与两套 skills 均 ready，starcode.cmd project-map 含 108 份文档，三份根文档均列为入口。
+- AC-2: met — pytest.ini 和 tests/test_manager_release.py 验证隔离导入、真实版本进程输出和文件一致、运行时缺失与归档分片。原生 pytest 探针试跑成功，最终回执另由 proof 复核。
+- AC-3: met — tests/kfl/settings.json 与 KFL 01055b42 两态五项断言通过，目检设置完整且无遮挡。未声称验证 Qt 桥、GPU 数据或内部选项。
+- AC-4: met — 实测 .githooks/pre-push 拦截未完成任务，.github/workflows/starcode.yml 批准脚本对缺失、旧 SHA 和匹配候选返回 1、1、0。CI 为维护者声明，非外部签名。
+- AC-1: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
+- AC-2: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
+- AC-3: automated=passed(surface=browser); manual=passed(surface=manual_observation); Executed argv in project root; captured exit code 0.
+- AC-4: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
 <!-- starcode:delivery-record:end -->
