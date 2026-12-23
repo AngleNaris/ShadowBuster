@@ -56,6 +56,10 @@ Get-Content -Raw -Encoding UTF8 '<OUTPUT_DIR>/run-001.json'
 
 ## 母带验证与试听
 
+**可选金属尖峰抑制**　源码入口 `python processing_cli.py -i input.wav -o new-output --deshimmer mix6`。也可给 `python -m mastering` 传入相同选项。省略参数或指定 `--deshimmer off` 保留原链。桌面面板与既有预设不变。
+
+独立母带（无风格、仅 EQ、用户参考）在限幅后、PCM24 量化前，对全混 5–8 kHz 作双声道联动保护削峰，局部阈值 10 dB，单格最多衰减 6 dB。仅提供 off / mix6 两档。旁路 soren 或使用无用户参考的旧 styled 引擎时，显式启用会报错。开启时母带旁车的 `deshimmer.trim_db` 记录削峰后为满足真峰上限所作的整体回调，质量报告的 `processing.deshimmer` 记录所选模式。开关独立参与母带缓存。实曲听感边界见[三曲复测](research/deshimmer/real-mix6.md)。
+
 独立母带支持 `--density-scope`。用 `global` 对整段声音做宽带压缩，或用逗号组合 `low`（120 Hz 以下）、`mid`（120 Hz–2 kHz）、`high`（2 kHz 以上，内部以 10 kHz 再分段）。例如 `--density light --density-scope low,high` 仅对低频和高频施加轻压缩。`none` 跳过密度压缩。CLI 省略范围时沿用旧版各频段独立压缩。新面板首次使用时选中全局，旧面板和旧预设加载为低、中、高全选。
 
 独立母带在参考匹配、EQ 和压缩之前自动检查 200–600 Hz 和 2–5.5 kHz。当一个窄峰比邻近频率突出、在同一频率持续或反复出现，并且缺少相关乐音泛音的证据时，才轻削这一处。密度档位和压缩范围均不影响检测。默认修复强度为 0.6，窄峰最多削减 1.5 dB。CLI 可用 `--resonance-amount 0` 完全关闭，或在 0–1 内指定强度。母带报告的 `resonance.bands` 记录各段的最大削减量和峰值的大致频率 `peak_hz`。

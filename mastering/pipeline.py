@@ -4,7 +4,8 @@ import numpy as np
 import soundfile as sf
 
 from . import ALL_DENSITY_BANDS, DEFAULT_RESONANCE_AMOUNT, ENGINE_VERSION
-from .finalizer import DEFAULT_SOFT_CLIP_DB, finalize, write_output
+from .finalizer import DEFAULT_SOFT_CLIP_DB, finalize, true_peak_db, write_output
+from .deshimmer import mix6
 from .guard import protected_match_curve, snapshot, violations
 from .matchering_adapter import candidate, UnsuitableReference
 from .reference_tone import tonal_target
@@ -22,7 +23,9 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
                 reference_cache_artifact=None, section_source=None, drums_source=None,
                 density_scope=ALL_DENSITY_BANDS, soft_clip_db=None,
                 resonance_amount=DEFAULT_RESONANCE_AMOUNT, low_side_amount=DEFAULT_LOW_SIDE_AMOUNT,
-                low_side_hz=DEFAULT_LOW_SIDE_HZ):
+                low_side_hz=DEFAULT_LOW_SIDE_HZ, deshimmer="off"):
+    if deshimmer not in ("off", "mix6"):
+        raise ValueError("Unknown deshimmer mode")
     if Path(input_path).resolve() == Path(output_path).resolve():
         raise ValueError("Input and output must be different files")
     if not np.isfinite(strength) or not 0 <= strength <= 1:
@@ -80,6 +83,16 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
         else:
             sc = DEFAULT_SOFT_CLIP_DB if soft_clip_db is None else soft_clip_db
             result, stats = finalize(compressed, sr, loudness, soft_clip_db=sc)
+        if deshimmer == "mix6":
+            result = mix6(result)
+            # Narrow cuts can remove phase cancellation and raise true peaks.
+            ceiling = stats["true_peak_ceiling_dbtp"]
+            peak = true_peak_db(result)
+            trim = ceiling - .015 - peak if peak > ceiling else 0.
+            if trim:
+                result *= 10 ** (trim / 20)
+            stats["deshimmer"] = dict(mode=deshimmer, band_hz=[5000, 8000],
+                                      max_depth_db=6, threshold_db=10, trim_db=trim)
         stats["drum_attack"] = report
         stats["low_side"] = low_side_report
         return result, stats, density_report
@@ -104,7 +117,7 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
         "eq_only" if eq_profile != "Neutral" else "off"),
         reference=ref_report, soundstage=width_report, density=density_report,
         eq_profile=eq_profile, resonance=resonance_report,
-        spectral_processing=bool(resonance_report["applied"] or ref_report["accepted_strength"]
+        spectral_processing=bool(deshimmer == "mix6" or resonance_report["applied"] or ref_report["accepted_strength"]
                                  or eq_profile != "Neutral" or lowpass))
     print("MASTERING_PROGRESS 90", flush=True)
     return write_output(result, sr, output_path, stats)

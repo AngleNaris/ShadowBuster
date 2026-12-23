@@ -32,4 +32,18 @@
 <!-- starcode:plan-baseline:end -->
 
 <!-- starcode:delivery-record:start -->
+Task: local:01MAGVFPMXN6MMDWDQWZKXPMDP
+Plan version: 2
+Review: passed
+Verification: passed
+
+Reviewer declaration: independent
+Direction: 复审 b25e814 起 16 个文件。按批准范围分别交付差分证据与正式可选链，保留 GUI 和旧默认。
+Correctness: 原算法共用。后置处理覆盖参考及回退，保持声道和帧数，超限回调并复测。第二首 02:21 起 12 秒实跑 CLI 独立母带，两版 529200 帧、真峰均约 −1.02 dBTP。
+Proportionality: 复用既有 STFT、旁车和回测，仅新增关闭或 mix6 选择。分块计算降低长音频内存。
+Next: 提交独立母带接入，按最终 HEAD 运行受管探针与专属复审会话 proof。
+- AC-1: met — real.py、real-mix6.csv/md 与 test_deshimmer_real.py 区分合成门槛、繁星差分反馈，三曲 90% 能量覆盖 3.69/6.22/3.36% 帧，未当作盲听。
+- AC-2: met — test_deshimmer_mastering.py 验证省略和 off 字节一致、开启生效、冲突拒绝、缓存与参考回退、真峰回读。三曲分块误差与独立 17 帧尾块复测均为零。第二首回调 −0.05462 dB。
+- AC-1: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
+- AC-2: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
 <!-- starcode:delivery-record:end -->

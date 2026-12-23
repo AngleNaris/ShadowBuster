@@ -34,6 +34,8 @@ def main():
                         help="global, none or a comma-separated selection of low,mid,high")
     parser.add_argument("--soft-clip-db", type=float, default=None,
                         help="Bounded 4x oversampled pre-limiter soft clip depth in dB (0=off; omit for tier default).")
+    parser.add_argument("--deshimmer", choices=("off", "mix6"), default="off",
+                        help="Linked 5-8 kHz peak suppression after limiting (default off).")
     parser.add_argument("--resonance-amount", type=float, default=DEFAULT_RESONANCE_AMOUNT,
                         help="Automatic resonance repair strength, 0-1 (default %(default)s, 0=off).")
     parser.add_argument("--low-side-amount", type=float, default=DEFAULT_LOW_SIDE_AMOUNT,
@@ -64,7 +66,7 @@ def main():
             lowpass=args.lowpass_cutoff, space_wet=args.space_wet, width_db=args.width_db, density=args.density,
             reference_cache=reference_cache, reference_cache_artifact=reference_cache_artifact,
             section_source=args.section_source, drums_source=args.drums_source, density_scope=args.density_scope,
-            soft_clip_db=args.soft_clip_db, resonance_amount=args.resonance_amount,
+            soft_clip_db=args.soft_clip_db, resonance_amount=args.resonance_amount, deshimmer=args.deshimmer,
             low_side_amount=args.low_side_amount, low_side_hz=args.low_side_hz)
     print(f"LUFS {stats['actual_lufs']:.2f}; TP {stats['true_peak_dbtp']:.2f} dBTP", flush=True)
     print("MASTERING_PROGRESS 100", flush=True)

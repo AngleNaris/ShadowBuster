@@ -294,6 +294,8 @@ def _apply_measurements(stats, actual, true_peak_dbtp):
                  true_peak_dbtp=true_peak_dbtp)
     if met:
         stats.update(stop_reason="target_met", dynamic_budget_limited=False)
+    elif "deshimmer" in stats and stats.get("stop_reason") == "target_met":
+        stats["stop_reason"] = "deshimmer_output_below_target" if below else "deshimmer_output_above_target"
 
 
 def _update_measurements(audio, sample_rate, stats):
