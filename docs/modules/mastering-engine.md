@@ -81,7 +81,9 @@ ShadowBuster 存在一条现代主力母带链路与一条待退场的兼容链�
     loud 档强制走调优 ZL Limiter 0.0.1（缺插件报错）；其余三档优先走 ZL Limiter、缺插件时可回退 finalizer.py
     均含 4× 过采样 C1 预软削峰 + 10s 局部 GR 过载预算（ZL 路径同时启用原曲段落动态保护）
  ↓
-[8a] 可选 CLI --deshimmer mix6（mastering/deshimmer.py），默认 off
+[8a] 抑制金属声（mastering/deshimmer.py），独立母带默认 mix6，--deshimmer off 恢复旧链
+    默认输出可能变化。声场面板关闭时暂停，降噪推子不参与。质量报告记录实际模式，开关分别缓存。
+    stage_soren 解析默认值。底层 stage_mastering 适配器保留旧调用的 off 语义，明确传给子进程。
     限幅后全混联动削峰 → 4× 真峰复测，超限才回调。参考匹配和回退对照走同一处理。
     固定 1024 个步长分块，左右各留 16 个步长的上下文，切掉重叠边界。
  ↓

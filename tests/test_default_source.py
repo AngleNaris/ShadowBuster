@@ -109,6 +109,8 @@ def test_cli_defaults_match_single_source(monkeypatch, tmp_path):
     for name, expected in D.items():
         if name == "style_mode":
             assert captured[name] == "off"     # CLI 保守 opt-in（历史行为）
+        elif name == "deshimmer":
+            assert captured[name] is None and expected == "mix6"  # 后端根据实际旁路决定
         else:
             assert captured[name] == expected, f"CLI 默认 {name} != DEFAULTS"
 

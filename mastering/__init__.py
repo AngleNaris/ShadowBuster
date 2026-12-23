@@ -3,6 +3,7 @@
 ENGINE_VERSION = "shadowbuster-mastering-v13"
 ALL_DENSITY_BANDS = "low,mid,high"
 DEFAULT_RESONANCE_AMOUNT = 0.6
+DEFAULT_DESHIMMER = "mix6"
 
 
 def normalize_density_scope(value):

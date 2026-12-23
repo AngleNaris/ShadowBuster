@@ -43,4 +43,18 @@ Change / Inherit。沿用桌面工作台中 03 声场面板、既有开关轨道
 <!-- starcode:plan-baseline:end -->
 
 <!-- starcode:delivery-record:start -->
+Task: local:01MAGX5HACTV3GWHH5S7MPYJGR
+Plan version: 2
+Review: passed
+Verification: passed
+
+Reviewer declaration: independent
+Direction: 繁星决定独立母带默认启用抑制金属声，声场或母带旁路时暂停并保留选择。CLI 明确覆盖可回退，实时草稿不变。
+Correctness: 独立审阅代码与离屏成品，复核旧槽位、显式关闭、母带缓存隔离、参考回退、旁路和量化真峰。三曲复测和桌面、CLI 两档文件逐字节一致。
+Proportionality: 复用已验证的滤波、真峰复核与开关、槽位，不增加模型或强度参数。缓存测试旁路分轨，实际桌面另用真实分轨验证。
+Next: 提交本地变更，按最终提交核对各组件和状态的测试、KFL 与独立证明。不推送。
+- AC-1: met — tests/test_deshimmer_mastering.py 和 docs/research/deshimmer/real-mix6.md。三曲 auto=mix6，autoOff=off=legacy，回读真峰均低于 −1.019 dBTP，实测参考回退、缓存与强制超限回调。
+- AC-2: met — tests/deshimmer_gui.mjs 与 docs/review-shots/deshimmer-gui-20261223/。GUI 两档与槽位 CLI 的 WAV 分别同哈希。键盘、双击、保存恢复、重载和旁路通过，840×600 命中，1250×840 四态及 1440×900 KFL 三态无重叠。
+- AC-1: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
+- AC-2: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
 <!-- starcode:delivery-record:end -->

@@ -1,0 +1,86 @@
+{
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "components": [
+    {
+      "name": "deshimmer-switch",
+      "states": [
+        {
+          "name": "on",
+          "kind": "initial",
+          "route": "./index.html",
+          "actions": [
+            {
+              "type": "wait",
+              "selector": "body[data-entered]"
+            }
+          ],
+          "scopeSelector": ".fader-meta:has(#deshimmer)",
+          "assertions": [
+            {
+              "type": "visible",
+              "selector": "#deshimmer[aria-checked='true'][aria-disabled='false']"
+            }
+          ],
+          "screenshot": "on.png"
+        },
+        {
+          "name": "off",
+          "kind": "interaction",
+          "route": "./index.html",
+          "actions": [
+            {
+              "type": "wait",
+              "selector": "body[data-entered]"
+            },
+            {
+              "type": "click",
+              "selector": "#deshimmer"
+            },
+            {
+              "type": "wait",
+              "selector": "body[data-changed]"
+            }
+          ],
+          "scopeSelector": ".fader-meta:has(#deshimmer)",
+          "assertions": [
+            {
+              "type": "visible",
+              "selector": "#deshimmer[aria-checked='false'][aria-disabled='false']"
+            }
+          ],
+          "screenshot": "off.png"
+        },
+        {
+          "name": "bypass",
+          "kind": "interaction",
+          "route": "./index.html",
+          "actions": [
+            {
+              "type": "wait",
+              "selector": "body[data-entered]"
+            },
+            {
+              "type": "click",
+              "selector": "#bp-reshape"
+            },
+            {
+              "type": "wait",
+              "selector": "body[data-changed]"
+            }
+          ],
+          "scopeSelector": ".fader-meta:has(#deshimmer)",
+          "assertions": [
+            {
+              "type": "visible",
+              "selector": "#deshimmer[aria-checked='false'][aria-disabled='true']"
+            }
+          ],
+          "screenshot": "bypass.png"
+        }
+      ]
+    }
+  ]
+}

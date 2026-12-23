@@ -1303,6 +1303,12 @@ html[data-mode="light"] .knob::after {
   color: var(--c-text-dim);
 }
 .rack-bypass:focus-visible { outline: 2px solid var(--c-accent-hi); outline-offset: 2px; }
+.deshimmer-switch {
+  margin: -5px auto -5px 0; padding: 5px 0;
+  font-size: 12px; line-height: 14px; white-space: nowrap;
+}
+.deshimmer-switch:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+.deshimmer-switch:disabled { cursor: default; opacity: .55; }
 .bp-track {
   width: 26px; height: 14px; position: relative;
   background: var(--c-key);

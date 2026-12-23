@@ -265,6 +265,10 @@
           <div class="fader-wrap">
             <div class="fader-meta">
               <span class="fader-label" id="label-denoise">高频降噪</span>
+              <button type="button" id="deshimmer" class="rack-bypass deshimmer-switch" role="switch" aria-checked="true">
+                <span class="bp-track" aria-hidden="true"><span class="bp-dot"></span></span>
+                抑制金属声
+              </button>
               <output class="fader-value" id="val-denoise">20%</output>
             </div>
             <div class="fader" id="fader-denoise" tabindex="0" role="slider" aria-labelledby="label-denoise" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.2" aria-valuetext="20%" data-min="0" data-max="1" data-step="0.1" data-default="0.2">

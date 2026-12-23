@@ -55,6 +55,10 @@
 
 ### 1.2 共享参数映射与持久化（`panel_params.py` / `panel_presets.py`）
 
+**抑制金属声** 位于 03 声场的「高频降噪」行，默认开启。点击或聚焦后按空格切换，双击恢复开启。独立于两个百分比推子。只在成品母带生效，实时草稿不模拟这一步。关闭声场或母带时显示为关且不可操作，重新启用后恢复原选择。
+
+`sb_param_deshimmer` 和预设的 `params.deshimmer` 保存用户选择（`mix6` 或 `off`）。旧预设缺字段按开启处理。任务和质量报告记录本次实际生效的模式。CLI 的 `--preset-slot` 使用同一槽位，显式 `--deshimmer off` 可覆盖。见[离屏实测](../review-shots/deshimmer-gui-20261223/)。
+
 - 面板旋钮状态持久化至 WebView `localStorage`（前缀 `sb_param_*`），首帧由 `index.html` 内联 `<script>` 同步读取 `ui_mode` 与 `ui_accent` 防止主题闪烁。
 - **9 槽参数预设**（`#preset-pads`，槽位 1–9）：左键空槽保存、左键已存槽应用、右键已存槽进入 4 秒待确认态（显示 `✕`，再右键删除、左键覆盖）；数据统一存于 `<cache-root>/settings/preset-slots.sqlite`，与 `--cli preset` / `--preset-slot` 实时互通。
 - **UI 隐式联动映射（`panel_params.map_ui_params`）**：

@@ -783,6 +783,15 @@
   const getTrans = bindKnob($("knob-trans"), $("val-trans"), (v) => Math.round(v * 100) + "%", "trans");
   const getSpace = bindFader($("fader-space"), $("val-space"), (v) => Math.round(v * 100) + "%", "space");
   const getDenoise = bindFader($("fader-denoise"), $("val-denoise"), (v) => Math.round(v * 100) + "%", "denoise");
+  const metalSwitch = $("deshimmer");
+  let deshimmer = loadValue("deshimmer", "mix6");
+  function setDeshimmer(value) {
+    deshimmer = value === "off" ? "off" : "mix6";
+    saveValue("deshimmer", deshimmer);
+    paintParamAvailability();
+  }
+  metalSwitch.addEventListener("click", () => setDeshimmer(deshimmer === "off" ? "mix6" : "off"));
+  metalSwitch.addEventListener("dblclick", () => setDeshimmer("mix6"));
   const getGuitar = bindKnob($("knob-guitar"), $("val-guitar"), (v) => Math.round(v * 100) + "%", "guitar");
 
   /* ─── 面板 bypass 开关：关闭 = 该面板对应阶段全部跳过，状态持久化 ─── */
@@ -859,6 +868,13 @@
         if (el.tagName === "BUTTON") el.disabled = off;
       });
     });
+
+    const metalPaused = !panelOn.space || !panelOn.soren;
+    metalSwitch.disabled = metalPaused;
+    metalSwitch.setAttribute("aria-disabled", String(metalPaused));
+    metalSwitch.setAttribute("aria-checked", String(!metalPaused && deshimmer === "mix6"));
+    metalSwitch.title = metalPaused ? "开启声场和母带后恢复原选择"
+      : "减轻成品中刺耳的金属声，独立于降噪百分比。双击恢复开启。";
 
     // 草稿跳过 Lew；参考卡同时服从母带面板旁路。
     $("knob-quality").setAttribute("aria-disabled",
@@ -1162,6 +1178,7 @@
     quality: getQuality, guidance: getGuidance, sub: getSub, sat: getSat,
     punch: getPunch, trans: getTrans, vocal: getVocal, guitar: getGuitar,
     space: getSpace, denoise: getDenoise, space_width: getWidth,
+    deshimmer: () => deshimmer,
     style_blend: getBlend, loudness: getLoudness, density: getDensity, eq: () => state.eq,
     density_scope: () => state.density_scope,
     bypass: activeBypassList,
@@ -1171,6 +1188,7 @@
     sat: getSat.set, punch: getPunch.set, trans: getTrans.set,
     vocal: getVocal.set, guitar: getGuitar.set, space: getSpace.set,
     denoise: getDenoise.set, space_width: getWidth.set,
+    deshimmer: setDeshimmer,
     style_blend: getBlend.set, loudness: setLoudness, density: setDensity, eq: setEq,
     density_scope: setDensityScope,
     bypass: setBypassList,
@@ -1204,6 +1222,7 @@
   }
   function applyPanel(p) {
     if (p && p.density_scope == null) setDensityScope(allDensityBands);
+    if (p && p.deshimmer == null) setDeshimmer("mix6");
     for (const [k, set] of Object.entries(PRESET_SETTERS)) {
       if (p && p[k] !== undefined && p[k] !== null) set(p[k]);
     }
@@ -1761,6 +1780,7 @@
       quality: getQuality(), guidance: getGuidance(),
       sub: getSub(), sat: getSat(), punch: getPunch(), trans: getTrans(),
       space: getSpace(), denoise: getDenoise(), guitar: getGuitar(),
+      deshimmer: metalSwitch.disabled ? "off" : deshimmer,
       space_width: getWidth(), vocal: getVocal(),
       bypass: activeBypassList(),
       // 2026-09-28 起无内置流派：有参考 → 参考母带；无参考 → 无风格/EQ-only。
@@ -1838,7 +1858,7 @@
       html:
         "<h3>宽度</h3><p>为吉他、键盘及其他伴奏中<b>偏窄、挤在中间的部分</b>增加空间感。已有较宽或偏向一侧的部分减少处理；鼓、贝斯和人声不参与拓宽。声音散了就调低。</p>" +
         "<h3>声场</h3><p>控制空间处理的融入程度：既缩放宽度变化，也包含对持续拥挤的伴奏背景做<b>小幅自动整理</b>（只在实际发生堆积时动作，上限很小）。0% 时两者都关闭；<b>高频降噪独立生效</b>。</p>" +
-        "<h3>高频降噪</h3><p>减轻背景里的沙沙声：只对<b>确认是稳定嘶声</b>的部分做小幅度处理，所以<b>没有嘶声的歌几乎不会有变化</b>；细节变少就调低，不是越高越好。</p>" +
+        "<h3>高频降噪</h3><p>推子减轻稳定的背景沙沙声。<b>抑制金属声</b>默认开启，单独减轻成品中短促刺耳的金属声，推子调到 0% 也能使用。关闭声场或母带时暂停。双击开关恢复开启，请在成品中对比。</p>" +
         "<h3>面板开关</h3><p>关闭后，<b>展开效果、自动整理和降噪都停用</b>，原来的设置会保留。</p>" +
         "<h3>操作</h3><p>左右拖动调节，双击恢复默认值。<b>比较成品时建议戴耳机</b>。</p>",
     },
@@ -3044,6 +3064,7 @@ function nativeTick(){
 requestAnimationFrame(nativeTick);
 function isSpaceHijackBlocked(target) {
   if (!target) return false;
+  if (target === metalSwitch) return true;
   if (target.matches?.('[data-scope]:focus-visible, input, textarea, [contenteditable="true"]')) return true;
   if ($('player-loop-editor')?.open || settingsModal.classList.contains('open') || !$('err-modal').hidden) return true;
   return false;

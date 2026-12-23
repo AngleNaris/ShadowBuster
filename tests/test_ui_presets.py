@@ -17,7 +17,7 @@ CSS = (ROOT / "ui" / "style.css").read_text(encoding="utf-8")
 # 面板控件键：与 collectParams 的面板项一一对应（reference/genre/style_mode
 # 为派生或路径项，不入预设）。
 PRESET_KEYS = ("quality", "guidance", "sub", "sat", "punch", "trans", "vocal",
-               "guitar", "space", "denoise", "space_width", "style_blend",
+               "guitar", "space", "denoise", "deshimmer", "space_width", "style_blend",
                "loudness", "eq", "bypass")
 
 

@@ -166,6 +166,11 @@ def collect_pipeline_kwargs(params):
         reference=params.get("reference") or None,
         device=backend.auto_device(),
     )
+    # 旁路仅影响本次任务，保留预设内的开关选择。
+    independent = kwargs["style_mode"] != "styled" or kwargs["reference"]
+    kwargs["deshimmer"] = (params.get("deshimmer", d["deshimmer"])
+                           if independent and not {"reshape", "soren"}.intersection(kwargs["bypass"])
+                           else "off")
     kwargs.update(mapping)
     kwargs.update(_stem_params("synth"))
     return kwargs, notices

@@ -128,8 +128,8 @@ def main(argv=None):
     parser.add_argument('--bass-auto-clarity', action='store_true')
     parser.add_argument('--bass-sat-even', type=bounded(0, 1), default=0.0,
                         help='asymmetric 2nd-order even harmonic bass saturation warmth 0-1 (0=odd tanh)')
-    parser.add_argument('--deshimmer', choices=('off', 'mix6'), default=d['deshimmer'],
-                        help='Independent mastering: linked 5-8 kHz peak suppression, up to 6 dB (default off)')
+    parser.add_argument('--deshimmer', choices=('off', 'mix6'),
+                        help='Independent mastering: linked 5-8 kHz peak suppression, up to 6 dB (default mix6)')
     parser.add_argument('--resonance-amount', type=bounded(0, 1), default=d['resonance_amount'],
                         help='独立母带自动共振修复强度 0–1，默认 %(default)s，0 为关闭')
     parser.add_argument('--low-side-amount', type=bounded(0, 1), default=None,
@@ -258,8 +258,15 @@ def main(argv=None):
             if opts.preset_slot:
                 from panel_presets import slots
                 from panel_params import collect_pipeline_kwargs
-                mapped, notices = collect_pipeline_kwargs(slots('get',opts.preset_slot)['params'])
                 explicit = {arg.split('=',1)[0][2:].replace('-','_') for arg in args if arg.startswith('--')}
+                params = slots('get',opts.preset_slot)['params']
+                # Desktop slots omit reference and derive the mastering route at recall.
+                params['reference'] = opts.reference
+                params['style_mode'] = (opts.style_mode if opts.reference or 'style_mode' in explicit
+                                        else 'off' if params.get('eq', 'Neutral') == 'Neutral' else 'eq_only')
+                if 'bypass' in explicit:
+                    params['bypass'] = kwargs['bypass']
+                mapped, notices = collect_pipeline_kwargs(params)
                 kwargs.update({key:value for key,value in mapped.items() if key not in explicit and key not in ('device','cache_enabled','reference')})
                 if notices: report['notices'] = notices
             results = backend.run_batch(inputs, str(Path(opts.output).resolve()), **kwargs)

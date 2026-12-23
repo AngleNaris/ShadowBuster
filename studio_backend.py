@@ -19,7 +19,7 @@ from apollo_scripts.low_freq_policy import low_frequency_authorization
 from apollo_scripts.stage_metadata import (SCHEMA_VERSION, audio_metadata,
                                            read_report, write_report)
 from apollo_scripts.vocal_config import REFERENCE_MODE
-from mastering import ALL_DENSITY_BANDS, DEFAULT_RESONANCE_AMOUNT, normalize_density_scope
+from mastering import ALL_DENSITY_BANDS, DEFAULT_DESHIMMER, DEFAULT_RESONANCE_AMOUNT, normalize_density_scope
 from audio_metrics import (quality_report_path, quality_summary, read_quality_report,
                            write_quality_report)
 # 应用版本号（单一来源）：设置界面显示 / 打包与安装器读取。
@@ -55,7 +55,7 @@ DEFAULTS = {
     "density": "light",
     "density_scope": ALL_DENSITY_BANDS,
     "resonance_amount": DEFAULT_RESONANCE_AMOUNT,
-    "deshimmer": "off",
+    "deshimmer": DEFAULT_DESHIMMER,
     "eq_profile": "Neutral",
     "style_mode": "styled",
     "style_blend": 0.85,
@@ -1245,7 +1245,11 @@ def stage_mastering(input_wav, out_wav, loudness="normal", progress=None, cancel
                     eq_profile="Neutral", lowpass_cutoff=None, space_wet=0.0, width_db=0.0,
                     density="light", section_source=None, drums_source=None, density_scope=ALL_DENSITY_BANDS,
                     resonance_amount=None, low_side_amount=None, low_side_hz=None, deshimmer="off"):
-    """Independent finalizer and optional protected reference matching."""
+    """Low-level subprocess adapter. stage_soren resolves product defaults.
+
+    Keep the legacy off call signature for existing stage implementations.
+    Always send the resolved mode to the CLI, whose own default is mix6.
+    """
     from mastering import LOUDNESS_TARGETS
     if loudness not in LOUDNESS_TARGETS:
         raise ValueError(f"Unknown loudness option: {loudness}")
@@ -1274,8 +1278,7 @@ def stage_mastering(input_wav, out_wav, loudness="normal", progress=None, cancel
         cmd += ["--lowpass-cutoff", str(lowpass_cutoff)]
     if space_wet > 0 and width_db > 0:
         cmd += ["--space-wet", str(space_wet), "--width-db", str(width_db)]
-    if deshimmer != "off":
-        cmd += ["--deshimmer", deshimmer]
+    cmd += ["--deshimmer", deshimmer]
     if resonance_amount is not None:
         cmd += ["--resonance-amount", str(float(resonance_amount))]
     if low_side_amount is not None:
@@ -1299,16 +1302,16 @@ def stage_soren(input_wav, out_wav, genre="Pop", loudness="normal",
                 style_blend=0.85, match_source=None,
                 final_space_wet=0.0, final_width_db=0.0, density="light", section_source=None,
                 drums_source=None, density_scope=ALL_DENSITY_BANDS,
-                resonance_amount=None, low_side_amount=None, low_side_hz=None, deshimmer="off"):
+                resonance_amount=None, low_side_amount=None, low_side_hz=None, deshimmer=None):
     if style_mode not in ("styled", "off", "eq_only"):
         raise ValueError(f"Unknown Soren style mode: {style_mode}")
     reference_active = style_mode == "styled" and bool(reference)
-    if deshimmer != "off" and style_mode == "styled" and not reference_active:
+    if deshimmer not in (None, "off") and style_mode == "styled" and not reference_active:
         raise ValueError("deshimmer requires independent mastering")
     if style_mode in ("off", "eq_only") or reference_active:
         options = {"density": density, "density_scope": density_scope}
         if deshimmer != "off":
-            options["deshimmer"] = deshimmer
+            options["deshimmer"] = DEFAULTS["deshimmer"] if deshimmer is None else deshimmer
         if reference_active:
             options.update(reference=reference, match_source=match_source, strength=style_blend)
         if section_source is not None:
@@ -1701,7 +1704,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
     reference_active = style_mode == "styled" and bool(reference) and "soren" not in bypass
     independent_mastering = "soren" not in bypass and (style_mode in ("off", "eq_only") or reference_active)
     if deshimmer is None:
-        deshimmer = DEFAULTS["deshimmer"]
+        deshimmer = DEFAULTS["deshimmer"] if independent_mastering and "reshape" not in bypass else "off"
     if deshimmer != "off" and (deshimmer != "mix6" or not independent_mastering):
         raise ValueError("deshimmer mix6 requires independent mastering without soren bypass")
     if reference_active and not Path(reference).is_file():
@@ -2051,8 +2054,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
             if reference_active:
                 mastering_options["match_source"] = input_wav
             if independent_mastering:
-                if deshimmer != "off":
-                    mastering_options["deshimmer"] = deshimmer
+                mastering_options["deshimmer"] = deshimmer
                 mastering_options["section_source"] = input_wav
                 drums_source = stem_dir / "drums.wav"
                 if density != "off" and density_scope != "none" and "drums" not in bypass and drums_source.is_file():
@@ -2092,8 +2094,7 @@ def run_pipeline(input_wav, output_dir, *, sub_db=None, sat=None, punch_db=None,
             "hygiene_low_cut_hz": hygiene_low_cut_hz,
             "hygiene_lowpass_hz": hygiene_lowpass_hz,
         }
-        if deshimmer != "off":
-            quality_params["deshimmer"] = deshimmer
+        quality_params["deshimmer"] = deshimmer
         if noise_mode == "adaptive_all":
             # 仅 opt-in 运行记录噪声参数：默认路径的质量报告内容保持旧样。
             quality_params.update(

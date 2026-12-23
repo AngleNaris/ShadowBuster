@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import ALL_DENSITY_BANDS, DEFAULT_RESONANCE_AMOUNT, ENGINE_VERSION
+from . import ALL_DENSITY_BANDS, DEFAULT_DESHIMMER, DEFAULT_RESONANCE_AMOUNT, ENGINE_VERSION
 from .finalizer import DEFAULT_SOFT_CLIP_DB, finalize, true_peak_db, write_output
 from .deshimmer import mix6
 from .guard import protected_match_curve, snapshot, violations
@@ -23,7 +23,7 @@ def master_file(input_path, output_path, loudness="normal", *, reference=None,
                 reference_cache_artifact=None, section_source=None, drums_source=None,
                 density_scope=ALL_DENSITY_BANDS, soft_clip_db=None,
                 resonance_amount=DEFAULT_RESONANCE_AMOUNT, low_side_amount=DEFAULT_LOW_SIDE_AMOUNT,
-                low_side_hz=DEFAULT_LOW_SIDE_HZ, deshimmer="off"):
+                low_side_hz=DEFAULT_LOW_SIDE_HZ, deshimmer=DEFAULT_DESHIMMER):
     if deshimmer not in ("off", "mix6"):
         raise ValueError("Unknown deshimmer mode")
     if Path(input_path).resolve() == Path(output_path).resolve():

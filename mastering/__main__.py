@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import ALL_DENSITY_BANDS, DEFAULT_RESONANCE_AMOUNT, LOUDNESS_TARGETS, normalize_density_scope
+from . import ALL_DENSITY_BANDS, DEFAULT_DESHIMMER, DEFAULT_RESONANCE_AMOUNT, LOUDNESS_TARGETS, normalize_density_scope
 from .density import DENSITY_MODES
 from .finalizer import DEFAULT_SOFT_CLIP_DB
 from .pipeline import master_file
@@ -34,8 +34,8 @@ def main():
                         help="global, none or a comma-separated selection of low,mid,high")
     parser.add_argument("--soft-clip-db", type=float, default=None,
                         help="Bounded 4x oversampled pre-limiter soft clip depth in dB (0=off; omit for tier default).")
-    parser.add_argument("--deshimmer", choices=("off", "mix6"), default="off",
-                        help="Linked 5-8 kHz peak suppression after limiting (default off).")
+    parser.add_argument("--deshimmer", choices=("off", "mix6"), default=DEFAULT_DESHIMMER,
+                        help="Linked 5-8 kHz peak suppression after limiting (default %(default)s).")
     parser.add_argument("--resonance-amount", type=float, default=DEFAULT_RESONANCE_AMOUNT,
                         help="Automatic resonance repair strength, 0-1 (default %(default)s, 0=off).")
     parser.add_argument("--low-side-amount", type=float, default=DEFAULT_LOW_SIDE_AMOUNT,
