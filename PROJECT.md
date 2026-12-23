@@ -22,13 +22,13 @@
 
 | 基线维度 | 当前值 | 权威来源 |
 | --- | --- | --- |
-| 应用版本（`APP_VERSION`） | `1.6.20`（`v1.6.20`） | [`studio_backend.py`](studio_backend.py) / [`packaging/installer.iss`](packaging/installer.iss) |
-| DSP 管线引擎身份（`DSP_ENGINE_VERSION`） | `dsp-v11-20261208` | [`studio_backend.py`](studio_backend.py) |
+| 应用版本（`APP_VERSION`） | `1.6.26`（`v1.6.26`） | [`studio_backend.py`](studio_backend.py) / [`packaging/installer.iss`](packaging/installer.iss) |
+| DSP 管线引擎身份（`DSP_ENGINE_VERSION`） | `dsp-v14-20261212` | [`studio_backend.py`](studio_backend.py) |
 | 独立母带引擎身份（`ENGINE_VERSION`） | `shadowbuster-mastering-v13` | [`mastering/__init__.py`](mastering/__init__.py) |
 | 内部音频格式标识（`AUDIO_FORMAT_VERSION`） | `f32-internal-1`（44.1 kHz / 立体声 / 32-bit float） | [`studio_backend.py`](studio_backend.py) |
 | Windows GPU 环境包版本（`GPU_ENV_VERSION`） | `1.6.11`（CUDA torch `2.7.1+cu128`） | [`studio_backend.py`](studio_backend.py) / [`gpu_env.py`](gpu_env.py) |
 | 主运行平台 | Windows x64（主发布形态：Inno Setup per-user 安装包）；macOS Apple Silicon（源码与 `.app`/`.dmg` 构建脚本，MPS/CPU） | [`docs/BUILD.md`](docs/BUILD.md) / [`docs/BUILD_MACOS.md`](docs/BUILD_MACOS.md) |
-| 自动化回归规模 | 855 passed, 1 skipped, 1 warning, 29 subtests passed | [Windows 发布验收](packaging/release-audit/release-notes-1.6.20.md) |
+| 自动化回归规模 | 917 passed, 1 skipped, 1 warning, 29 subtests passed | [Windows 发布验收](packaging/release-audit/release-notes-1.6.26.md) |
 
 ---
 
@@ -49,7 +49,7 @@ Starcode 接入或执行模块任务时，按以下层次读取契约，**不得
 | | [`docs/RUNTIME_DEPENDENCIES.md`](docs/RUNTIME_DEPENDENCIES.md) | CPU/GPU 运行时精确依赖 pin、VST3 插件与体积裁剪约定 |
 | | [`docs/CLI.md`](docs/CLI.md) | 命令行参数细节、DSP 行为演进与历史听音标定口径 |
 | **实证与发布审计（只读历史档案）** | [`docs/analysis/`](docs/analysis/) | 50+ 篇算法审查、听音校准、探针 JSON 与 UI/DSP 修订实证 |
-| | [`packaging/release-audit/`](packaging/release-audit/) | `v1.6.1`–`v1.6.19` 逐版发布说明、验收结论与安装包 SHA-256 账本 |
+| | [`packaging/release-audit/`](packaging/release-audit/) | `v1.6.1`–`v1.6.26` 逐版发布说明、验收结论与安装包 SHA-256 账本 |
 | | [`docs/archive/`](docs/archive/) | 历史 v2 开发规格包与早期部署验证归档 |
 
 ---

@@ -8,11 +8,20 @@ assert.ok(!html.includes('opt-bass-clarity'));
 const start = source.indexOf('  function collectParams()');
 const end = source.indexOf('  async function startProcess()', start);
 assert.ok(start > 0 && end > start);
-const controls = {state: {eq: 'Neutral'}, activeBypassList: () => [], loadValue: () => '0'};
+const controls = {
+  state: {eq: 'Neutral'}, activeBypassList: () => [], loadValue: () => '0',
+  metalSwitch: {disabled: false}, deshimmer: 'mix6',
+};
 for (const name of ['Quality', 'Guidance', 'Sub', 'Sat', 'Punch', 'Trans', 'Space',
                     'Denoise', 'Guitar', 'Width', 'Vocal', 'Blend', 'Loudness', 'Density']) {
   controls['get' + name] = () => 0;
 }
-const params = vm.runInNewContext(source.slice(start, end) + 'collectParams()', controls);
+const collect = () => vm.runInNewContext(source.slice(start, end) + 'collectParams()', controls);
+const params = collect();
 assert.equal(Object.hasOwn(params, 'bass_auto_clarity'), false);
+assert.equal(params.deshimmer, 'mix6');
+controls.metalSwitch.disabled = true;
+assert.equal(collect().deshimmer, 'off');
+controls.metalSwitch.disabled = false;
+assert.equal(collect().deshimmer, 'mix6');
 console.log('Workbench delegates automatic bass clarity to the panel mapping');

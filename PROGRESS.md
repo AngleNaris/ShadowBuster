@@ -64,11 +64,11 @@ RTX 5060 Ti、44.1 kHz、无参考曲，同一段 18 秒音乐重复三次组成
 
 | 维度 | 当前真实状态 | 证据来源 |
 | --- | --- | --- |
-| 发布基线 | `main` · `v1.6.20` | `git show v1.6.20` |
-| 最新正式版本 | **v1.6.20**，Windows x64 | [发布验收](packaging/release-audit/release-notes-1.6.20.md) |
-| 核心引擎版本 | `DSP_ENGINE_VERSION = dsp-v11-20261208`；`mastering.ENGINE_VERSION = shadowbuster-mastering-v13`；`GPU_ENV_VERSION = 1.6.11` | [`studio_backend.py`](studio_backend.py) / [`mastering/__init__.py`](mastering/__init__.py) |
-| 发布回归基线 | 855 passed, 1 skipped, 1 warning, 29 subtests passed | [发布验收](packaging/release-audit/release-notes-1.6.20.md) |
-| 最新 Windows 安装包校验 | `ShadowBuster-Setup-1.6.20.exe`（885,575,853 B），SHA-256 `9b0d03272a3be9105a99b6dbfce71e094496e7724013b8b55180e8917ddcb050` | [发布验收](packaging/release-audit/release-notes-1.6.20.md) |
+| 发布基线 | `research/deshimmer-paired` · `v1.6.26` | `git show v1.6.26` |
+| 最新正式版本 | **v1.6.26**，Windows x64 | [发布验收](packaging/release-audit/release-notes-1.6.26.md) |
+| 核心引擎版本 | `DSP_ENGINE_VERSION = dsp-v14-20261212`；`mastering.ENGINE_VERSION = shadowbuster-mastering-v13`；`GPU_ENV_VERSION = 1.6.11` | [`studio_backend.py`](studio_backend.py) / [`mastering/__init__.py`](mastering/__init__.py) |
+| 发布回归基线 | 917 passed, 1 skipped, 1 warning, 29 subtests passed | [发布验收](packaging/release-audit/release-notes-1.6.26.md) |
+| 最新 Windows 安装包校验 | `ShadowBuster-Setup-1.6.26.exe`（885,911,687 B），SHA-256 `62c0b2e5fc3a706d7e0b65294d49e117682fc5a5498b9a1406825267e60662ca` | [发布验收](packaging/release-audit/release-notes-1.6.26.md) |
 | 关键排查专项现状 | **低频压缩对高频影响问题已定位并完成架构级闭合**（v1.6.17 补齐每段 RMS 自动补偿 + v1.6.18 将自动共振修复彻底解耦于密度压缩） | [`docs/analysis/density_compression_20261104.md`](docs/analysis/density_compression_20261104.md) / [`docs/modules/mastering-engine.md`](docs/modules/mastering-engine.md) |
 | 活跃未合并远端分支 | `origin/feat/shadow-manager`（`b772860` / `304f28d`，含 `packaging/package_manager.ps1` 与 `scripts/release.ps1`，分叉自 `v1.6.17`，**尚未合入 `main`**） | `git log origin/feat/shadow-manager` |
 
