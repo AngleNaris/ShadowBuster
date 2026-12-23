@@ -15,8 +15,18 @@
 <!-- starcode:delivery-record:start -->
 Task: local:01MAGR1H7PRD71EFRJRS0XT0MC
 Plan version: 2
-Review: stale
-Verification: stale
+Review: passed
+Verification: passed
 
-Next: finish relevant verification, then review the complete module.
+Reviewer declaration: independent
+Direction: 从 ff5ebbd 起独立核对 10 个文件，全部在离线实验范围，未改产品入口或默认输出。
+Correctness: 核对 adaptive_all、工作分轨差值、轨迹评分及 672 行结果，抽查报告三组 WAV 还原误差小于 1e-9。留出通过未被当作全体达标。
+Proportionality: 复用原测量与既有依赖，不增模型和 UI，主观听感及实曲泛化保留为限制。
+Next: 提交实验与报告，用最终 HEAD 做受管测试和专属审查会话 proof。
+- AC-1: met — corpus.py 固定种子生成 24 对真值和退化样本，按 id 分组 12+12。
+- AC-2: met — filter.py 与 run.py 覆盖 14 条件，含旁路、联动、限深和 other 路由。tests/test_deshimmer.py 九项通过。
+- AC-3: met — 核对 1248 个 WAV 与 metrics.csv、summary.csv、comparison.svg，独立重算 mix6 全体 2.217/0.522 dB，13 漂移段 SNR 25.804 dB。
+- AC-1: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
+- AC-2: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
+- AC-3: automated=passed(surface=component); manual=n/a; Executed argv in project root; captured exit code 0.
 <!-- starcode:delivery-record:end -->

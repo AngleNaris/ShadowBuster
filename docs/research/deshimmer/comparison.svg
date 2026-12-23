@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="570" viewBox="0 0 830 570">
+<rect width="100%" height="100%" fill="#fcfbf7"/>
+<g font-family="Segoe UI, sans-serif" font-size="14" fill="#172f44">
+<text x="20" y="32" font-size="20">Holdout · 9 peak cases / 12 clean mixes</text>
+<text x="140" y="69">Median prominence drop (dB) →</text>
+<text x="495" y="69">Median absolute 5–8 kHz change (dB)</text>
+<text x="20" y="97">raw</text>
+<rect x="150" y="85" width="0.0" height="13" fill="#147b77"/>
+<text x="157" y="97">0.000</text>
+<rect x="495" y="85" width="0.0" height="13" fill="#b15e28"/>
+<text x="502" y="97">0.000</text>
+<text x="20" y="128">base</text>
+<rect x="150" y="116" width="0.0" height="13" fill="#147b77"/>
+<text x="157" y="128">0.000</text>
+<rect x="495" y="116" width="7.22352679343216e-06" height="13" fill="#b15e28"/>
+<text x="502.0000072235268" y="128">0.000</text>
+<text x="20" y="159">resonance</text>
+<rect x="150" y="147" width="5.066257079633374e-05" height="13" fill="#147b77"/>
+<text x="157.0000506625708" y="159">0.000</text>
+<rect x="495" y="147" width="9.440702020973421e-06" height="13" fill="#b15e28"/>
+<text x="502.000009440702" y="159">0.000</text>
+<text x="20" y="190">band</text>
+<rect x="150" y="178" width="0.0" height="13" fill="#147b77"/>
+<text x="157" y="190">0.000</text>
+<rect x="495" y="178" width="241.907231125372" height="13" fill="#b15e28"/>
+<text x="743.9072311253719" y="190">2.880</text>
+<text x="20" y="221">median</text>
+<rect x="150" y="209" width="156.4477825164795" height="13" fill="#147b77"/>
+<text x="313.4477825164795" y="221">2.407</text>
+<rect x="495" y="209" width="109.14049369791425" height="13" fill="#b15e28"/>
+<text x="611.1404936979143" y="221">1.299</text>
+<text x="20" y="252">other3</text>
+<rect x="150" y="240" width="60.30769348144531" height="13" fill="#147b77"/>
+<text x="217.3076934814453" y="252">0.928</text>
+<rect x="495" y="240" width="14.295258285172077" height="13" fill="#b15e28"/>
+<text x="516.295258285172" y="252">0.170</text>
+<text x="20" y="283">other6</text>
+<rect x="150" y="271" width="127.05565452575684" height="13" fill="#147b77"/>
+<text x="284.05565452575684" y="283">1.955</text>
+<rect x="495" y="271" width="26.98181775473608" height="13" fill="#b15e28"/>
+<text x="528.9818177547361" y="283">0.321</text>
+<text x="20" y="314">mix2</text>
+<rect x="150" y="302" width="51.66731834411621" height="13" fill="#147b77"/>
+<text x="208.6673183441162" y="314">0.795</text>
+<rect x="495" y="302" width="15.572554680171509" height="13" fill="#b15e28"/>
+<text x="517.5725546801715" y="314">0.185</text>
+<text x="20" y="345">mix3</text>
+<rect x="150" y="333" width="86.79080963134766" height="13" fill="#147b77"/>
+<text x="243.79080963134766" y="345">1.335</text>
+<rect x="495" y="333" width="22.70361665172997" height="13" fill="#b15e28"/>
+<text x="524.7036166517299" y="345">0.270</text>
+<text x="20" y="376">mix6</text>
+<rect x="150" y="364" width="185.00678062438965" height="13" fill="#147b77"/>
+<text x="342.00678062438965" y="376">2.846</text>
+<rect x="495" y="364" width="41.9125044171032" height="13" fill="#b15e28"/>
+<text x="543.9125044171032" y="376">0.499</text>
+<text x="20" y="407">safe</text>
+<rect x="150" y="395" width="52.431020736694336" height="13" fill="#147b77"/>
+<text x="209.43102073669434" y="407">0.807</text>
+<rect x="495" y="395" width="15.845308430510725" height="13" fill="#b15e28"/>
+<text x="517.8453084305107" y="407">0.189</text>
+<text x="20" y="438">loose</text>
+<rect x="150" y="426" width="134.04687881469727" height="13" fill="#147b77"/>
+<text x="291.04687881469727" y="438">2.062</text>
+<rect x="495" y="426" width="38.674024719498476" height="13" fill="#b15e28"/>
+<text x="540.6740247194984" y="438">0.460</text>
+<text x="20" y="469">split</text>
+<rect x="150" y="457" width="86.10546112060547" height="13" fill="#147b77"/>
+<text x="243.10546112060547" y="469">1.325</text>
+<rect x="495" y="457" width="24.00208527995764" height="13" fill="#b15e28"/>
+<text x="526.0020852799577" y="469">0.286</text>
+<text x="20" y="500">wide</text>
+<rect x="150" y="488" width="82.07172393798828" height="13" fill="#147b77"/>
+<text x="239.07172393798828" y="500">1.263</text>
+<rect x="495" y="488" width="22.838063367877417" height="13" fill="#b15e28"/>
+<text x="524.8380633678775" y="500">0.272</text>
+<path d="M280 78V512" stroke="#536273" stroke-dasharray="3 5" opacity=".6"/>
+<text x="280" y="542">≥ 2 dB</text>
+<path d="M537 78V512" stroke="#536273" stroke-dasharray="3 5" opacity=".6"/>
+<text x="537" y="542">≤ 0.5 dB</text>
+</g></svg>
